@@ -1,0 +1,132 @@
+name: Android CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: jetbrains
+          java-version: 25
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Run unit tests
+        run: ./gradlew :flow-options:testDebugUnitTest :app:testDebugUnitTest --stacktrace
+
+      - name: Upload Unit Test Report
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: unit-test-report
+          retention-days: 3
+          path: |
+            flow-options/build/reports/tests/testDebugUnitTest/
+            app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: ignore
+
+  instrumented-tests:
+    name: Instrumented E2E Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: jetbrains
+          java-version: 25
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Start building Debug and AndroidTest APKs in background
+        run: |
+          nohup bash -c 'nice -n 19 ionice -c 2 -n 7 ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --max-workers=2 --stacktrace > /tmp/apk-build.log 2>&1; echo $? > /tmp/apk-build.rc' </dev/null >/dev/null 2>&1 &
+          echo $! > /tmp/apk-build.pid
+
+      - name: Enable KVM group perms
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: AVD cache
+        uses: actions/cache@v6
+        id: avd-cache
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: avd-35-default-pixel6-v1
+
+      - name: Create AVD and generate snapshot for caching
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: default
+          arch: x86_64
+          profile: pixel_6
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-metrics
+          disable-animations: false
+          script: echo "Generated AVD snapshot for caching."
+
+      - name: Run instrumented E2E tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: default
+          arch: x86_64
+          profile: pixel_6
+          force-avd-creation: false
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-metrics
+          disable-animations: true
+          disable-spellchecker: true
+          script: |
+            adb shell settings put system screen_off_timeout 2147483647
+            adb shell settings put global stay_on_while_plugged_in 3
+            adb shell settings put global hide_error_dialogs 1
+            adb shell settings put secure anr_show_background 0
+            adb shell locksettings set-disabled true || true
+            bash -c 'BUILD_PID=$(cat /tmp/apk-build.pid); while kill -0 "$BUILD_PID" 2>/dev/null; do sleep 1; done; BUILD_RC=$(cat /tmp/apk-build.rc 2>/dev/null || echo 1); if [ "$BUILD_RC" -ne 0 ]; then echo "Background APK build failed (exit code $BUILD_RC):"; cat /tmp/apk-build.log; exit "$BUILD_RC"; fi; grep -E "BUILD SUCCESSFUL" /tmp/apk-build.log || true'
+            adb shell input keyevent 224
+            adb shell wm dismiss-keyguard
+            adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS || true
+            bash -c 'for _ in 1 2 3; do focus=$(adb shell dumpsys window | grep -E "mCurrentFocus" || true); case "$focus" in *"Application Not Responding"*) adb shell uiautomator dump /data/local/tmp/anr.xml >/dev/null 2>&1 || true; coords=$(adb shell cat /data/local/tmp/anr.xml 2>/dev/null | python3 -c "import re,sys; s=sys.stdin.read(); m=re.search(r\"resource-id=\\\"android:id/aerr_close\\\"[^>]*bounds=\\\"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]\\\"\",s) or re.search(r\"resource-id=\\\"android:id/aerr_wait\\\"[^>]*bounds=\\\"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]\\\"\",s); print((int(m.group(1))+int(m.group(3)))//2,(int(m.group(2))+int(m.group(4)))//2) if m else print()"); if [ -n "$coords" ]; then adb shell input tap $coords; else adb shell input keyevent 20; adb shell input keyevent 66; fi; sleep 1 ;; *) break ;; esac; done; focus=$(adb shell dumpsys window | grep -E "mCurrentFocus" || true); case "$focus" in *"Application Not Responding"*) echo "ANR dialog still focused: $focus"; exit 1 ;; esac'
+            adb shell input keyevent 3
+            adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true
+            ./gradlew :app:connectedDebugAndroidTest --stacktrace || (mkdir -p app/build/reports/androidTests/connected && adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' && adb exec-out screencap -p > app/build/reports/androidTests/connected/failure-screen.png; exit 1)
+
+      - name: Upload Instrumented Test Report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: instrumented-test-report
+          retention-days: 3
+          path: app/build/reports/androidTests/connected/
+          if-no-files-found: ignore
