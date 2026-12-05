@@ -474,8 +474,11 @@ fun FlowOptions(
     content: FlowOptionsScope.() -> Unit,
 ) {
     val parentOption = LocalParentFlowOption.current
-    if (parentOption != null && parentOption.state !== state) {
-        DisposableEffect(parentOption, state) {
+    DisposableEffect(parentOption, state) {
+        if (parentOption == null) {
+            state.removeInactiveParentLinks()
+            onDispose { }
+        } else {
             parentOption.state.registerChildState(parentOption.itemKey, state)
             onDispose {
                 parentOption.state.unregisterChildState(parentOption.itemKey, state)
@@ -684,6 +687,9 @@ private fun FlowOptionDrawerTileItem(
     val itemScope = remember(state, item.key) {
         FlowOptionItemScopeImpl(itemKey = item.key, state = state)
     }
+    val parentOption = remember(state, item.key) {
+        ParentFlowOption(state = state, itemKey = item.key)
+    }
     Box(
         modifier = Modifier
             .flowDrawerTile(
@@ -696,7 +702,9 @@ private fun FlowOptionDrawerTileItem(
                 animateMotionFrameOfReference = true,
             ),
     ) {
-        item.drawerTileContent.invoke(itemScope)
+        CompositionLocalProvider(LocalParentFlowOption provides parentOption) {
+            item.drawerTileContent.invoke(itemScope)
+        }
     }
 }
 

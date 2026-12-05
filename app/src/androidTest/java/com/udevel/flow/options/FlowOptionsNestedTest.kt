@@ -22,6 +22,9 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsOwner
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
@@ -532,10 +535,7 @@ class FlowOptionsNestedTest {
                     var cur = match
                     while (cur != null) {
                         val action = cur.config.getOrElseNullable(SemanticsActions.OnClick) { null }
-                        if (action != null) {
-                            action.action?.invoke()
-                            return true
-                        }
+                        action?.action?.let { return it() }
                         cur = cur.parent
                     }
                     return false
@@ -558,22 +558,24 @@ class FlowOptionsNestedTest {
                 }
 
                 fun recordTransitionMaxDrift(phaseName: String): Float {
-                    val baselineRef = AtomicReference<Float>()
                     val maxDriftRef = AtomicReference(0f)
+                    val missingFrame = AtomicInteger(0)
                     val remainingFrames = AtomicInteger(35)
-                    val clickedRef = AtomicReference(false)
 
                     scenario.onActivity { activity ->
-                        baselineRef.set(measureHeaderRelY(activity))
-                        clickedRef.set(clickNode(activity, "Retries"))
+                        val baseline = checkNotNull(measureHeaderRelY(activity)) {
+                            "Subsection and outer headers should exist before $phaseName in $style"
+                        }
+                        assertTrue("Should click Retries during $phaseName in $style", clickNode(activity, "Retries"))
                         val choreographer = Choreographer.getInstance()
                         choreographer.postFrameCallback(
                             object : Choreographer.FrameCallback {
                                 override fun doFrame(frameTimeNanos: Long) {
-                                    val base = baselineRef.get()
                                     val current = measureHeaderRelY(activity)
-                                    if (base != null && current != null) {
-                                        val drift = abs(current - base)
+                                    if (current == null) {
+                                        missingFrame.compareAndSet(0, 36 - remainingFrames.get())
+                                    } else {
+                                        val drift = abs(current - baseline)
                                         maxDriftRef.updateAndGet { prev -> maxOf(prev, drift) }
                                     }
                                     if (remainingFrames.decrementAndGet() > 0) {
@@ -583,10 +585,13 @@ class FlowOptionsNestedTest {
                             },
                         )
                     }
-                    assertTrue("Should click Retries during $phaseName in $style", clickedRef.get())
                     awaitCondition("Transition frames should complete for $phaseName in $style") {
                         remainingFrames.get() <= 0
                     }
+                    assertTrue(
+                        "Subsection or outer header missing at frame ${missingFrame.get()} during $phaseName in $style",
+                        missingFrame.get() == 0,
+                    )
                     return maxDriftRef.get()
                 }
 
@@ -599,6 +604,57 @@ class FlowOptionsNestedTest {
                     openDrift < 1f && closeDrift < 1f,
                 )
             }
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalTestApi::class)
+    fun drawerTileAndItsOffscreenStateStayLinkedToTheOwningItem() {
+        val outerState = FlowOptionsState(initialExpandedKeys = setOf("outer"))
+        val innerState = FlowOptionsState(initialExpandedKeys = setOf("inner"))
+        val showOptions = mutableStateOf(true)
+
+        runComposeUiTest {
+            setContent {
+                if (showOptions.value) {
+                    MaterialTheme {
+                        FlowOptions(
+                            state = outerState,
+                            expansionStyle = FlowOptionsExpansionStyle.RowPreservingDrawer,
+                            scrollable = false,
+                        ) {
+                            section(key = "root") {
+                                item(key = "outer", fullWidth = true, drawerContent = { Text("Drawer") }) {
+                                    FlowOptions(state = innerState, scrollable = false) {
+                                        section(key = "nested") {
+                                            expandableOption(key = "inner", title = "Inner") {
+                                                Text("Inner details")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            onNodeWithText("Inner details").assertExists()
+            runOnIdle { outerState.collapse("outer") }
+            onNodeWithText("Inner details").assertDoesNotExist()
+
+            runOnIdle {
+                outerState.expand("outer")
+                innerState.expand("inner")
+                showOptions.value = false
+            }
+            onNodeWithText("Inner").assertDoesNotExist()
+            runOnIdle {
+                outerState.collapseAll()
+                assertTrue("Hoisted child should collapse while offscreen", !innerState.hasExpandedItems)
+                showOptions.value = true
+            }
+            onNodeWithText("Inner").assertExists()
+            onNodeWithText("Inner details").assertDoesNotExist()
         }
     }
 

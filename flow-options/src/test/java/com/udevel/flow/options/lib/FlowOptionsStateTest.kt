@@ -163,12 +163,16 @@ class FlowOptionsStateTest {
         assertEquals(setOf<Any>("gp_keep"), grandparent.expandedKeys)
         assertFalse(parent.hasExpandedItems)
 
-        // Unregistering detaches the child so subsequent parent collapses do not touch it.
+        // Moving a detached state to a different owner retires its previous association.
         grandparent.expand("gp")
         parent.expand("p")
         grandparent.unregisterChildState("gp", parent)
+        val newOwner = FlowOptionsState(initialExpandedKeys = setOf("new"))
+        newOwner.registerChildState("new", parent)
         grandparent.collapseAll()
         assertTrue(parent.isExpanded("p"))
+        newOwner.collapseAll()
+        assertFalse(parent.hasExpandedItems)
     }
 
     @Test
@@ -176,6 +180,7 @@ class FlowOptionsStateTest {
         val parent = FlowOptionsState(initialExpandedKeys = setOf("outer"))
         val child = FlowOptionsState(initialExpandedKeys = setOf("inner"))
         parent.registerChildState("outer", child)
+        parent.unregisterChildState("outer", child)
 
         val snapshot = Snapshot.takeMutableSnapshot()
         try {
@@ -186,5 +191,8 @@ class FlowOptionsStateTest {
 
         assertTrue(parent.isExpanded("outer"))
         assertTrue(child.isExpanded("inner"))
+
+        parent.collapse("outer")
+        assertFalse(child.hasExpandedItems)
     }
 }

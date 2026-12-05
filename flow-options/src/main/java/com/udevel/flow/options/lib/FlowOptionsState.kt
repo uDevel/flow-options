@@ -11,6 +11,8 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import java.lang.ref.WeakReference
+import java.util.WeakHashMap
 
 /**
  * Controls how many option items may be expanded at the same time.
@@ -68,7 +70,13 @@ class FlowOptionsState(
         }
     )
 
-    private val childStatesByParentKey = mutableMapOf<Any, MutableList<FlowOptionsState>>()
+    private class ParentLink(parent: FlowOptionsState, val key: Any) {
+        val parent = WeakReference(parent)
+        var compositionCount = 0
+    }
+
+    private val parentLinks = mutableListOf<ParentLink>()
+    private val childLinks = WeakHashMap<FlowOptionsState, MutableList<ParentLink>>()
 
     val expandedKeys: Set<Any>
         get() = _expandedKeys
@@ -116,14 +124,39 @@ class FlowOptionsState(
 
     internal fun registerChildState(parentKey: Any, childState: FlowOptionsState) {
         if (childState === this) return
-        childStatesByParentKey.getOrPut(parentKey) { mutableListOf() }.add(childState)
+        childState.removeInactiveParentLinks(this, parentKey)
+        val links = childLinks.getOrPut(childState) { mutableListOf() }
+        val link = links.firstOrNull { it.key == parentKey } ?: ParentLink(this, parentKey).also {
+            links.add(it)
+            childState.parentLinks.add(it)
+        }
+        link.compositionCount++
     }
 
     internal fun unregisterChildState(parentKey: Any, childState: FlowOptionsState) {
-        val children = childStatesByParentKey[parentKey] ?: return
-        children.remove(childState)
-        if (children.isEmpty()) {
-            childStatesByParentKey.remove(parentKey)
+        val link = childLinks[childState]?.firstOrNull { it.key == parentKey } ?: return
+        // Hoisted state can survive disposal when an item goes offscreen. Keep its weak link
+        // so a collapse still reaches it, and discard the link if the state gains a new owner.
+        link.compositionCount--
+    }
+
+    internal fun removeInactiveParentLinks(
+        currentParent: FlowOptionsState? = null,
+        currentKey: Any? = null,
+    ) {
+        parentLinks.removeAll { link ->
+            val parent = link.parent.get()
+            when {
+                parent == null -> true
+                link.compositionCount > 0 -> false
+                parent === currentParent && link.key == currentKey -> false
+                else -> {
+                    val links = parent.childLinks[this]
+                    links?.remove(link)
+                    if (links.isNullOrEmpty()) parent.childLinks.remove(this)
+                    true
+                }
+            }
         }
     }
 
@@ -131,20 +164,11 @@ class FlowOptionsState(
         val previousKeys = _expandedKeys
         if (previousKeys == newKeys) return
         _expandedKeys = newKeys
-        if (childStatesByParentKey.isEmpty()) return
-        previousKeys.forEach { key ->
-            if (key !in newKeys) {
-                collapseChildren(key)
-            }
-        }
-    }
-
-    private fun collapseChildren(parentKey: Any) {
-        val children = childStatesByParentKey[parentKey] ?: return
-        when (children.size) {
-            0 -> return
-            1 -> children[0].collapseAll()
-            else -> children.toList().forEach { it.collapseAll() }
+        if (childLinks.isEmpty()) return
+        val collapsedKeys = previousKeys - newKeys
+        if (collapsedKeys.isEmpty()) return
+        childLinks.forEach { (child, links) ->
+            if (links.any { it.key in collapsedKeys }) child.collapseAll()
         }
     }
 
