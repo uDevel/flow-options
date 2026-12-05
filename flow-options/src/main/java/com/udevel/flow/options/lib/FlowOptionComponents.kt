@@ -350,7 +350,7 @@ fun FlowOptionCard(
                         .clipToBounds()
                         .measureAtLookaheadWidth()
                 } else {
-                    Modifier
+                    Modifier.weight(1f, fill = false)
                 },
             ) {
                 Row(
@@ -359,6 +359,11 @@ fun FlowOptionCard(
                 ) {
                     Text(
                         text = title,
+                        modifier = if (!isExpanded && badge != null) {
+                            Modifier.weight(1f, fill = false)
+                        } else {
+                            Modifier
+                        },
                         style = if (isExpanded) {
                             MaterialTheme.typography.titleMedium
                         } else {
@@ -559,13 +564,14 @@ fun FlowOptionDrawerTriggerTile(
             )
         }
 
-        Column {
+        Column(modifier = Modifier.weight(1f, fill = false)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
                     text = title,
+                    modifier = if (badge != null) Modifier.weight(1f, fill = false) else Modifier,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Medium,
                     color = if (enabled) {
@@ -874,7 +880,7 @@ fun FlowOptionToggleTile(
             )
         }
 
-        Column {
+        Column(modifier = Modifier.weight(1f, fill = false)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.labelLarge,
