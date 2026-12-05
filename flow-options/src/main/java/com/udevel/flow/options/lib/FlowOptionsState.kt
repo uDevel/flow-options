@@ -6,7 +6,9 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 
 /**
@@ -83,9 +85,16 @@ class FlowOptionsState(
 
     fun expand(key: Any) {
         val currentKeys = _expandedKeys
-        _expandedKeys = when (_expansionMode) {
-            FlowOptionsExpansionMode.Single -> setOf(key)
-            FlowOptionsExpansionMode.Multiple -> currentKeys + key
+        when (_expansionMode) {
+            FlowOptionsExpansionMode.Single -> {
+                if (currentKeys.size == 1 && key in currentKeys) return
+                _expandedKeys = setOf(key)
+            }
+
+            FlowOptionsExpansionMode.Multiple -> {
+                if (key in currentKeys) return
+                _expandedKeys = currentKeys + key
+            }
         }
     }
 
@@ -101,14 +110,60 @@ class FlowOptionsState(
             _expandedKeys = emptySet()
         }
     }
+
+    companion object {
+        /**
+         * Default [Saver] for [FlowOptionsState]. Persists [expansionMode] and every expanded key
+         * that can be stored in the active `SaveableStateRegistry` (such as `String`, primitives,
+         * enums, `Parcelable`, or `Serializable`), while safely skipping non-saveable custom keys.
+         */
+        val Saver: Saver<FlowOptionsState, Any> = listSaver(
+            save = { state ->
+                buildList {
+                    add(state.expansionMode.ordinal)
+                    state.expandedKeys.forEach { key ->
+                        if (canBeSaved(key)) {
+                            add(key)
+                        }
+                    }
+                }
+            },
+            restore = { saved ->
+                val modeOrdinal = (saved.firstOrNull() as? Int)
+                    ?.coerceIn(0, FlowOptionsExpansionMode.entries.lastIndex)
+                    ?: FlowOptionsExpansionMode.Single.ordinal
+                val mode = FlowOptionsExpansionMode.entries[modeOrdinal]
+                val restoredKeys: Set<Any> = if (saved.size > 1) {
+                    LinkedHashSet<Any>(saved.size - 1).apply {
+                        for (i in 1 until saved.size) {
+                            add(saved[i])
+                        }
+                    }
+                } else {
+                    emptySet()
+                }
+                FlowOptionsState(
+                    initialExpandedKeys = restoredKeys,
+                    initialExpansionMode = mode,
+                )
+            },
+        )
+    }
 }
 
+/**
+ * Creates and remembers a [FlowOptionsState] that survives configuration changes (such as folding,
+ * unfolding, or screen rotation) and process death via [rememberSaveable].
+ *
+ * Expanded keys that are compatible with Android's `Bundle` / `SaveableStateRegistry` (e.g.
+ * `String`, `Int`, enums, `Parcelable`) are restored automatically.
+ */
 @Composable
 fun rememberFlowOptionsState(
     initialExpandedKeys: Set<Any> = emptySet(),
     expansionMode: FlowOptionsExpansionMode = FlowOptionsExpansionMode.Single,
 ): FlowOptionsState {
-    val state = remember {
+    val state = rememberSaveable(saver = FlowOptionsState.Saver) {
         FlowOptionsState(
             initialExpandedKeys = initialExpandedKeys,
             initialExpansionMode = expansionMode,

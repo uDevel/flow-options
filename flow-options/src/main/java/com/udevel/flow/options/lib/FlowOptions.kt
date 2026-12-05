@@ -403,6 +403,14 @@ private fun Modifier.trackCoordinatesOnDemand(ref: OnDemandCoordinatesRef): Modi
  * Supports both [FlowOptionsExpansionStyle.InOrderReflow] (Model A) and
  * [FlowOptionsExpansionStyle.RowPreservingDrawer] (Model C), with continuous frame-synced
  * auto bring-into-view when an item expands near the edge of the viewport.
+ *
+ * @param scrollState Optional [ScrollState] used when [scrollable] is `true`, allowing callers to
+ *   observe scroll position or programmatically scroll the container (while keeping continuous
+ *   frame-synced auto bring-into-view). When `null` and [scrollable] is `true`, an internal
+ *   saveable [ScrollState] is remembered automatically. Ignored when [scrollable] is `false`.
+ * @param scrollable Whether [FlowOptions] manages its own vertical scrolling. Set to `false` when
+ *   embedding inside an external scrollable container such as a `LazyColumn` or parent
+ *   `verticalScroll` column.
  */
 @Composable
 fun FlowOptions(
@@ -419,6 +427,7 @@ fun FlowOptions(
     drawerTopSpacing: Dp = FlowOptionsDefaults.DrawerTopSpacing,
     itemVerticalAlignment: Alignment.Vertical = Alignment.CenterVertically,
     boundsTransform: BoundsTransform = FlowOptionsDefaults.BoundsTransform,
+    scrollState: ScrollState? = null,
     scrollable: Boolean = true,
     content: FlowOptionsScope.() -> Unit,
 ) {
@@ -426,13 +435,17 @@ fun FlowOptions(
     val density = LocalDensity.current
     val bringIntoViewPaddingPx = with(density) { bringIntoViewPadding.toPx() }
 
-    val internalScrollState = if (scrollable) rememberScrollState() else null
+    val resolvedScrollState = if (scrollable) {
+        scrollState ?: rememberScrollState()
+    } else {
+        null
+    }
     val viewportRef = remember { OnDemandCoordinatesRef() }
 
-    val scrollModifier = if (internalScrollState != null) {
+    val scrollModifier = if (resolvedScrollState != null) {
         Modifier
             .trackCoordinatesOnDemand(viewportRef)
-            .verticalScroll(internalScrollState)
+            .verticalScroll(resolvedScrollState)
     } else {
         Modifier
     }
@@ -484,7 +497,7 @@ fun FlowOptions(
                                                     lookaheadScope = this@LookaheadScope,
                                                     boundsTransform = boundsTransform,
                                                     autoBringIntoView = autoBringIntoView,
-                                                    scrollState = internalScrollState,
+                                                    scrollState = resolvedScrollState,
                                                     viewportRef = viewportRef,
                                                     bringIntoViewPaddingPx = bringIntoViewPaddingPx,
                                                 )
@@ -522,7 +535,7 @@ fun FlowOptions(
                                                             panelContent = panelContent,
                                                             state = state,
                                                             autoBringIntoView = autoBringIntoView,
-                                                            scrollState = internalScrollState,
+                                                            scrollState = resolvedScrollState,
                                                             viewportRef = viewportRef,
                                                             bringIntoViewPaddingPx = bringIntoViewPaddingPx,
                                                         )
