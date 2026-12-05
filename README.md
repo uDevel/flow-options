@@ -23,11 +23,11 @@ A Jetpack Compose (Material 3) library for building sectioned preference and opt
 
 ## Usage
 
-Add the library module dependency in your app's `build.gradle.kts`:
+Add the Maven Central dependency in your app's `build.gradle.kts`:
 
 ```kotlin
 dependencies {
-    implementation(project(":flow-options"))
+    implementation("io.github.udevel:flow-options:<version>")
 }
 ```
 
