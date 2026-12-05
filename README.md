@@ -1,5 +1,7 @@
 # Flow Options
 
+[![Maven Central](https://img.shields.io/maven-central/v/io.github.udevel/flow-options)](https://central.sonatype.com/artifact/io.github.udevel/flow-options)
+
 A Jetpack Compose (Material 3) library for building sectioned preference and option screens where compact tiles wrap naturally in a flow layout and smoothly morph to full width with dynamic height when expanded.
 
 ## Screenshots
@@ -21,17 +23,39 @@ A Jetpack Compose (Material 3) library for building sectioned preference and opt
 - `:flow-options` — Android Library (`com.udevel.flow.options.lib`, `minSdk = 24`)
 - `:app` — Sample app demonstrating themes, accent swatches, sliders, schedules, multi-select channels, text editing, inline destructive confirmation, and Single/Multiple expansion modes.
 
-## Usage
+## Installation
 
-Add the Maven Central dependency in your app's `build.gradle.kts`:
+**Requirements:** Android `minSdk` 24+ and Jetpack Compose with Material 3.
+
+Make sure `mavenCentral()` is included in your `settings.gradle.kts`, then add the dependency to your module's `build.gradle.kts`:
 
 ```kotlin
 dependencies {
-    implementation("io.github.udevel:flow-options:<version>")
+    implementation("io.github.udevel:flow-options:0.1.0")
 }
 ```
 
+Or with a Gradle Version Catalog (`gradle/libs.versions.toml`):
+
+```toml
+[versions]
+flowOptions = "0.1.0"
+
+[libraries]
+flow-options = { group = "io.github.udevel", name = "flow-options", version.ref = "flowOptions" }
+```
+
+```kotlin
+dependencies {
+    implementation(libs.flow.options)
+}
+```
+
+## Usage
+
 ### Basic Example
+
+> The example below uses Material icons (`Icons.Rounded.*`) for illustration. `flow-options` does not depend on `material-icons-extended` — you can pass any `ImageVector` or omit `icon`.
 
 ```kotlin
 import androidx.compose.material.icons.Icons
