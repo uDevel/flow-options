@@ -23,23 +23,35 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.computedStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -47,11 +59,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
+private val CollapsedTileShape = RoundedCornerShape(14.dp)
+private val ExpandedCardShape = RoundedCornerShape(20.dp)
+
 object FlowOptionsDefaults {
     val SectionSpacing: Dp = 24.dp
     val HeaderSpacing: Dp = 10.dp
     val ItemHorizontalSpacing: Dp = 8.dp
     val ItemVerticalSpacing: Dp = 8.dp
+    val DrawerTopSpacing: Dp = 2.dp
+    val DrawerPointerWidth: Dp = 18.dp
+    val DrawerPointerHeight: Dp = 8.dp
+    val BringIntoViewPadding: Dp = 16.dp
 
     val BoundsTransform: BoundsTransform = BoundsTransform { _, _ ->
         spring(
@@ -114,8 +133,11 @@ fun FlowOptionSectionHeader(
 }
 
 /**
- * Morphing Material 3 preference card that sits compactly in the flow when collapsed, and expands
- * to full width with dynamic height to reveal [expandedContent] when tapped.
+ * Model A (`InOrderReflow`) morphing Material 3 preference card: sits compactly in the flow when
+ * collapsed, and expands to full width with dynamic height to reveal [expandedContent] when tapped.
+ *
+ * Animated visual properties (container color, border color, corner radius, chevron rotation) are
+ * read by draw and graphics layer modifiers, keeping animated values out of composition.
  */
 @Composable
 fun FlowOptionCard(
@@ -132,83 +154,111 @@ fun FlowOptionCard(
     badge: (@Composable () -> Unit)? = null,
     expandedContent: @Composable () -> Unit,
 ) {
-    val cornerRadius by animateDpAsState(
+    val colorScheme = MaterialTheme.colorScheme
+    val cornerRadiusState = animateDpAsState(
         targetValue = if (isExpanded) 20.dp else 14.dp,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "FlowOptionCardCornerRadius",
     )
-    val containerColor by animateColorAsState(
-        targetValue = when {
-            isExpanded -> MaterialTheme.colorScheme.surfaceContainerHigh
-            else -> MaterialTheme.colorScheme.surfaceContainerLow
+    val containerColorState = animateColorAsState(
+        targetValue = if (isExpanded) {
+            colorScheme.surfaceContainerHigh
+        } else {
+            colorScheme.surfaceContainerLow
         },
         label = "FlowOptionCardContainerColor",
     )
-    val borderColor by animateColorAsState(
-        targetValue = when {
-            isExpanded -> accentColor ?: MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-            else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+    val borderColorState = animateColorAsState(
+        targetValue = if (isExpanded) {
+            accentColor ?: colorScheme.primary.copy(alpha = 0.55f)
+        } else {
+            colorScheme.outlineVariant.copy(alpha = 0.7f)
         },
         label = "FlowOptionCardBorderColor",
     )
-    val chevronRotation by animateFloatAsState(
+    val chevronRotationState = animateFloatAsState(
         targetValue = if (isExpanded) 180f else 0f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "FlowOptionChevronRotation",
     )
-    val shape = RoundedCornerShape(cornerRadius)
+    val borderWidthDp = if (isExpanded) 1.5.dp else 1.dp
+    val clipShape = remember(cornerRadiusState) {
+        computedStateOf {
+            when (val radius = cornerRadiusState.value) {
+                14.dp -> CollapsedTileShape
+                20.dp -> ExpandedCardShape
+                else -> RoundedCornerShape(radius)
+            }
+        }
+    }
     val verticalPadding = if (compact && !isExpanded) 8.dp else 12.dp
     val horizontalPadding = if (compact && !isExpanded) 12.dp else 14.dp
 
-    Surface(
-        modifier = modifier,
-        shape = shape,
-        color = containerColor,
-        tonalElevation = if (isExpanded) 3.dp else 0.dp,
-        shadowElevation = if (isExpanded) 2.dp else 0.dp,
-        border = BorderStroke(
-            width = if (isExpanded) 1.5.dp else 1.dp,
-            color = borderColor,
-        ),
-    ) {
-        Column(
-            modifier = if (isExpanded) Modifier.fillMaxWidth() else Modifier,
-        ) {
-            Row(
-                modifier = Modifier
-                    .then(if (isExpanded) Modifier.fillMaxWidth() else Modifier)
-                    .clip(shape)
-                    .clickable(
-                        enabled = enabled,
-                        role = Role.Button,
-                        onClick = onToggle,
+    Column(
+        modifier = modifier
+            .then(if (isExpanded) Modifier.fillMaxWidth() else Modifier)
+            .graphicsLayer {
+                shadowElevation = if (isExpanded) 2.dp.toPx() else 0f
+                shape = clipShape.value
+                clip = true
+            }
+            .drawWithCache {
+                val strokePx = borderWidthDp.toPx()
+                val halfStroke = strokePx / 2f
+                val borderTopLeft = Offset(halfStroke, halfStroke)
+                val borderSize = Size(
+                    (size.width - strokePx).coerceAtLeast(0f),
+                    (size.height - strokePx).coerceAtLeast(0f),
+                )
+                val borderStroke = Stroke(width = strokePx)
+                onDrawBehind {
+                    val radiusPx = cornerRadiusState.value.toPx()
+                    val innerRadiusPx = (radiusPx - halfStroke).coerceAtLeast(0f)
+                    drawRoundRect(
+                        color = containerColorState.value,
+                        cornerRadius = CornerRadius(radiusPx, radiusPx),
                     )
-                    .padding(horizontal = horizontalPadding, vertical = verticalPadding),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (icon != null) {
-                    val iconTint = accentColor ?: if (isExpanded) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                    if (isExpanded) {
-                        Surface(
-                            shape = CircleShape,
-                            color = iconTint.copy(alpha = 0.14f),
-                            modifier = Modifier.size(34.dp),
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = null,
-                                    tint = iconTint,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                    } else {
+                    drawRoundRect(
+                        color = borderColorState.value,
+                        topLeft = borderTopLeft,
+                        size = borderSize,
+                        cornerRadius = CornerRadius(innerRadiusPx, innerRadiusPx),
+                        style = borderStroke,
+                    )
+                }
+            },
+    ) {
+        Row(
+            modifier = Modifier
+                .then(if (isExpanded) Modifier.fillMaxWidth() else Modifier)
+                .graphicsLayer {
+                    shape = clipShape.value
+                    clip = true
+                }
+                .clickable(
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClick = onToggle,
+                )
+                .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (icon != null) {
+                val iconTint = accentColor ?: if (isExpanded) {
+                    colorScheme.primary
+                } else {
+                    colorScheme.onSurfaceVariant
+                }
+                if (isExpanded) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .drawBehind {
+                                drawCircle(color = iconTint.copy(alpha = 0.14f))
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
                         Icon(
                             imageVector = icon,
                             contentDescription = null,
@@ -216,99 +266,111 @@ fun FlowOptionCard(
                             modifier = Modifier.size(18.dp),
                         )
                     }
+                } else {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = iconTint,
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
-
-                Column(
-                    modifier = if (isExpanded) Modifier.weight(1f) else Modifier,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            text = title,
-                            style = if (isExpanded) {
-                                MaterialTheme.typography.titleMedium
-                            } else {
-                                MaterialTheme.typography.labelLarge
-                            },
-                            fontWeight = FontWeight.Medium,
-                            color = if (enabled) {
-                                MaterialTheme.colorScheme.onSurface
-                            } else {
-                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                            },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (!isExpanded && badge != null) {
-                            badge()
-                        }
-                    }
-
-                    val secondaryLine = when {
-                        isExpanded && !subtitle.isNullOrBlank() -> subtitle
-                        !valueSummary.isNullOrBlank() -> valueSummary
-                        else -> null
-                    }
-                    if (secondaryLine != null) {
-                        Text(
-                            text = secondaryLine,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (isExpanded) {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            } else {
-                                accentColor ?: MaterialTheme.colorScheme.primary
-                            },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-
-                if (isExpanded && badge != null) {
-                    badge()
-                }
-
-                Icon(
-                    imageVector = Icons.Rounded.ExpandMore,
-                    contentDescription = if (isExpanded) "Collapse $title" else "Expand $title",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .size(18.dp)
-                        .rotate(chevronRotation),
-                )
             }
 
-            AnimatedVisibility(
-                visible = isExpanded,
-                enter = fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
-                    expandVertically(
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMediumLow,
-                        ),
-                    ),
-                exit = fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMedium)) +
-                    shrinkVertically(
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMedium,
-                        ),
-                    ),
+            Column(
+                modifier = if (isExpanded) Modifier.weight(1f) else Modifier,
             ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    HorizontalDivider(
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                        modifier = Modifier.padding(horizontal = 14.dp),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = title,
+                        style = if (isExpanded) {
+                            MaterialTheme.typography.titleMedium
+                        } else {
+                            MaterialTheme.typography.labelLarge
+                        },
+                        fontWeight = FontWeight.Medium,
+                        color = if (enabled) {
+                            colorScheme.onSurface
+                        } else {
+                            colorScheme.onSurface.copy(alpha = 0.38f)
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 14.dp),
-                    ) {
-                        expandedContent()
+                    if (!isExpanded && badge != null) {
+                        CompositionLocalProvider(LocalContentColor provides colorScheme.onSurface, content = badge)
                     }
+                }
+
+                val secondaryLine = when {
+                    isExpanded && !subtitle.isNullOrBlank() -> subtitle
+                    !valueSummary.isNullOrBlank() -> valueSummary
+                    else -> null
+                }
+                if (secondaryLine != null) {
+                    Text(
+                        text = secondaryLine,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (isExpanded) {
+                            colorScheme.onSurfaceVariant
+                        } else {
+                            accentColor ?: colorScheme.primary
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            if (isExpanded && badge != null) {
+                CompositionLocalProvider(LocalContentColor provides colorScheme.onSurface, content = badge)
+            }
+
+            Icon(
+                imageVector = Icons.Rounded.ExpandMore,
+                contentDescription = if (isExpanded) "Collapse $title" else "Expand $title",
+                tint = colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .size(18.dp)
+                    .graphicsLayer {
+                        rotationZ = chevronRotationState.value
+                    },
+            )
+        }
+
+        AnimatedVisibility(
+            visible = isExpanded,
+            enter = fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
+                expandVertically(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow,
+                    ),
+                ),
+            exit = fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMedium)) +
+                shrinkVertically(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMedium,
+                    ),
+                ),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                HorizontalDivider(
+                    color = colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    modifier = Modifier.padding(horizontal = 14.dp),
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                ) {
+                    CompositionLocalProvider(
+                    LocalContentColor provides colorScheme.onSurface,
+                    content = expandedContent,
+                )
                 }
             }
         }
@@ -316,7 +378,331 @@ fun FlowOptionCard(
 }
 
 /**
+ * Model C (`RowPreservingDrawer`) anchored tile: stays permanently in its original row while
+ * highlighting its selected state when its attached full-width drawer is open beneath the row.
+ *
+ * Container/border color and chevron rotation are deferred to the Draw phase to avoid per-frame
+ * recompositions during transitions.
+ */
+@Composable
+fun FlowOptionDrawerTriggerTile(
+    title: String,
+    isExpanded: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+    valueSummary: String? = null,
+    icon: ImageVector? = null,
+    compact: Boolean = false,
+    enabled: Boolean = true,
+    accentColor: Color? = null,
+    badge: (@Composable () -> Unit)? = null,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val activeAccent = accentColor ?: colorScheme.primary
+    val containerColorState = animateColorAsState(
+        targetValue = if (isExpanded) {
+            activeAccent.copy(alpha = 0.14f)
+        } else {
+            colorScheme.surfaceContainerLow
+        },
+        label = "DrawerTriggerContainerColor",
+    )
+    val borderColorState = animateColorAsState(
+        targetValue = if (isExpanded) {
+            activeAccent.copy(alpha = 0.7f)
+        } else {
+            colorScheme.outlineVariant.copy(alpha = 0.7f)
+        },
+        label = "DrawerTriggerBorderColor",
+    )
+    val chevronRotationState = animateFloatAsState(
+        targetValue = if (isExpanded) 180f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "DrawerTriggerChevronRotation",
+    )
+    val borderWidthDp = if (isExpanded) 1.5.dp else 1.dp
+
+    Row(
+        modifier = modifier
+            .clip(CollapsedTileShape)
+            .drawWithCache {
+                val radiusPx = 14.dp.toPx()
+                val strokePx = borderWidthDp.toPx()
+                val halfStroke = strokePx / 2f
+                val outerCorner = CornerRadius(radiusPx, radiusPx)
+                val innerRadiusPx = (radiusPx - halfStroke).coerceAtLeast(0f)
+                val innerCorner = CornerRadius(innerRadiusPx, innerRadiusPx)
+                val borderTopLeft = Offset(halfStroke, halfStroke)
+                val borderSize = Size(
+                    (size.width - strokePx).coerceAtLeast(0f),
+                    (size.height - strokePx).coerceAtLeast(0f),
+                )
+                val borderStroke = Stroke(width = strokePx)
+                onDrawBehind {
+                    drawRoundRect(
+                        color = containerColorState.value,
+                        cornerRadius = outerCorner,
+                    )
+                    drawRoundRect(
+                        color = borderColorState.value,
+                        topLeft = borderTopLeft,
+                        size = borderSize,
+                        cornerRadius = innerCorner,
+                        style = borderStroke,
+                    )
+                }
+            }
+            .clickable(
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onToggle,
+            )
+            .padding(
+                horizontal = if (compact) 12.dp else 14.dp,
+                vertical = if (compact) 8.dp else 12.dp,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (isExpanded) {
+                    activeAccent
+                } else {
+                    accentColor ?: colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.size(18.dp),
+            )
+        }
+
+        Column {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = if (enabled) {
+                        colorScheme.onSurface
+                    } else {
+                        colorScheme.onSurface.copy(alpha = 0.38f)
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (badge != null) {
+                    CompositionLocalProvider(LocalContentColor provides colorScheme.onSurface, content = badge)
+                }
+            }
+            if (!valueSummary.isNullOrBlank()) {
+                Text(
+                    text = valueSummary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = activeAccent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        Icon(
+            imageVector = Icons.Rounded.ExpandMore,
+            contentDescription = if (isExpanded) "Collapse $title" else "Expand $title",
+            tint = if (isExpanded) activeAccent else colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .size(18.dp)
+                .graphicsLayer {
+                    rotationZ = chevronRotationState.value
+                },
+        )
+    }
+}
+
+/**
+ * Model C (`RowPreservingDrawer`) full-width detail panel drawn as a single continuous rounded
+ * container with an upward pointer caret aligned directly beneath its anchor tile.
+ *
+ * Uses [Modifier.drawWithCache] and [Path.rewind] to cache the stroke and retain internal native
+ * path buffers across frames.
+ */
+@Composable
+fun FlowOptionDrawerPanel(
+    title: String,
+    onCollapse: () -> Unit,
+    anchorCenterXProvider: () -> Float?,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    icon: ImageVector? = null,
+    accentColor: Color? = null,
+    badge: (@Composable () -> Unit)? = null,
+    pointerWidth: Dp = FlowOptionsDefaults.DrawerPointerWidth,
+    pointerHeight: Dp = FlowOptionsDefaults.DrawerPointerHeight,
+    cornerRadius: Dp = 20.dp,
+    content: @Composable () -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val activeAccent = accentColor ?: colorScheme.primary
+    val containerColor = colorScheme.surfaceContainerHigh
+    val borderColor = activeAccent.copy(alpha = 0.55f)
+    val bodyShape = if (cornerRadius == 20.dp) ExpandedCardShape else remember(cornerRadius) {
+        RoundedCornerShape(cornerRadius)
+    }
+    val cachedPath = remember { Path() }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .drawWithCache {
+                val strokeWidthPx = 1.5.dp.toPx()
+                val stroke = Stroke(width = strokeWidthPx)
+                val inset = strokeWidthPx / 2f
+                val pointerH = pointerHeight.toPx()
+                val halfPointerW = pointerWidth.toPx() / 2f
+                val bodyTop = pointerH + inset
+                val left = inset
+                val right = size.width - inset
+                val bottom = size.height - inset
+                val r = cornerRadius.toPx()
+                    .coerceAtMost((size.height - pointerH) / 2f)
+                    .coerceAtLeast(0f)
+                val minTipX = left + r + halfPointerW
+                val maxTipX = (right - r - halfPointerW).coerceAtLeast(minTipX)
+
+                var builtTipX = Float.NaN
+
+                onDrawBehind {
+                    val rawCenterX = anchorCenterXProvider() ?: (size.width / 2f)
+                    val tipX = rawCenterX.coerceIn(minTipX, maxTipX)
+
+                    if (tipX != builtTipX) {
+                        builtTipX = tipX
+                        cachedPath.rewind()
+                        cachedPath.moveTo(left + r, bodyTop)
+                        cachedPath.lineTo(tipX - halfPointerW, bodyTop)
+                        cachedPath.lineTo(tipX, inset)
+                        cachedPath.lineTo(tipX + halfPointerW, bodyTop)
+                        cachedPath.lineTo(right - r, bodyTop)
+                        cachedPath.arcTo(
+                            rect = Rect(right - 2 * r, bodyTop, right, bodyTop + 2 * r),
+                            startAngleDegrees = -90f,
+                            sweepAngleDegrees = 90f,
+                            forceMoveTo = false,
+                        )
+                        cachedPath.lineTo(right, bottom - r)
+                        cachedPath.arcTo(
+                            rect = Rect(right - 2 * r, bottom - 2 * r, right, bottom),
+                            startAngleDegrees = 0f,
+                            sweepAngleDegrees = 90f,
+                            forceMoveTo = false,
+                        )
+                        cachedPath.lineTo(left + r, bottom)
+                        cachedPath.arcTo(
+                            rect = Rect(left, bottom - 2 * r, left + 2 * r, bottom),
+                            startAngleDegrees = 90f,
+                            sweepAngleDegrees = 90f,
+                            forceMoveTo = false,
+                        )
+                        cachedPath.lineTo(left, bodyTop + r)
+                        cachedPath.arcTo(
+                            rect = Rect(left, bodyTop, left + 2 * r, bodyTop + 2 * r),
+                            startAngleDegrees = 180f,
+                            sweepAngleDegrees = 90f,
+                            forceMoveTo = false,
+                        )
+                        cachedPath.close()
+                    }
+
+                    drawPath(path = cachedPath, color = containerColor)
+                    drawPath(path = cachedPath, color = borderColor, style = stroke)
+                }
+            }
+            .padding(top = pointerHeight)
+            .clip(bodyShape),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (icon != null) {
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .drawBehind {
+                            drawCircle(color = activeAccent.copy(alpha = 0.14f))
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = activeAccent,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            if (badge != null) {
+                CompositionLocalProvider(LocalContentColor provides colorScheme.onSurface, content = badge)
+            }
+
+            IconButton(
+                onClick = onCollapse,
+                modifier = Modifier.size(36.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Close $title",
+                    tint = colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+
+        HorizontalDivider(
+            color = colorScheme.outlineVariant.copy(alpha = 0.5f),
+            modifier = Modifier.padding(horizontal = 14.dp),
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+        ) {
+            CompositionLocalProvider(LocalContentColor provides colorScheme.onSurface, content = content)
+        }
+    }
+}
+
+/**
  * Compact inline toggle preference tile for quick boolean options that don't require expansion.
+ * Container and border colors animate directly in the Draw phase with zero per-frame recompositions.
  */
 @Composable
 fun FlowOptionToggleTile(
@@ -328,104 +714,122 @@ fun FlowOptionToggleTile(
     compact: Boolean = false,
     enabled: Boolean = true,
 ) {
-    val containerColor by animateColorAsState(
+    val colorScheme = MaterialTheme.colorScheme
+    val containerColorState = animateColorAsState(
         targetValue = if (checked) {
-            MaterialTheme.colorScheme.primaryContainer
+            colorScheme.primaryContainer
         } else {
-            MaterialTheme.colorScheme.surfaceContainerLow
+            colorScheme.surfaceContainerLow
         },
         label = "FlowOptionToggleContainerColor",
     )
-    val contentColor by animateColorAsState(
+    val borderColorState = animateColorAsState(
         targetValue = if (checked) {
-            MaterialTheme.colorScheme.onPrimaryContainer
+            colorScheme.primary.copy(alpha = 0.45f)
         } else {
-            MaterialTheme.colorScheme.onSurface
-        },
-        label = "FlowOptionToggleContentColor",
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (checked) {
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-        } else {
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+            colorScheme.outlineVariant.copy(alpha = 0.7f)
         },
         label = "FlowOptionToggleBorderColor",
     )
-    val shape = RoundedCornerShape(14.dp)
+    val contentColor = if (checked) {
+        colorScheme.onPrimaryContainer
+    } else {
+        colorScheme.onSurface
+    }
 
-    Surface(
-        modifier = modifier,
-        shape = shape,
-        color = containerColor,
-        border = BorderStroke(1.dp, borderColor),
-    ) {
-        Row(
-            modifier = Modifier
-                .clip(shape)
-                .clickable(
-                    enabled = enabled,
-                    role = Role.Switch,
-                    onClick = { onCheckedChange(!checked) },
+    Row(
+        modifier = modifier
+            .clip(CollapsedTileShape)
+            .drawWithCache {
+                val radiusPx = 14.dp.toPx()
+                val strokePx = 1.dp.toPx()
+                val halfStroke = strokePx / 2f
+                val outerCorner = CornerRadius(radiusPx, radiusPx)
+                val innerRadiusPx = (radiusPx - halfStroke).coerceAtLeast(0f)
+                val innerCorner = CornerRadius(innerRadiusPx, innerRadiusPx)
+                val borderTopLeft = Offset(halfStroke, halfStroke)
+                val borderSize = Size(
+                    (size.width - strokePx).coerceAtLeast(0f),
+                    (size.height - strokePx).coerceAtLeast(0f),
                 )
-                .padding(
-                    horizontal = if (compact) 12.dp else 14.dp,
-                    vertical = if (compact) 8.dp else 12.dp,
-                ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (icon != null) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = if (checked) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-
-            Column {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Medium,
-                    color = contentColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = if (checked) "On" else "Off",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (checked) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
-            }
-
-            if (checked) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Check,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(12.dp),
-                        )
-                    }
+                val borderStroke = Stroke(width = strokePx)
+                onDrawBehind {
+                    drawRoundRect(
+                        color = containerColorState.value,
+                        cornerRadius = outerCorner,
+                    )
+                    drawRoundRect(
+                        color = borderColorState.value,
+                        topLeft = borderTopLeft,
+                        size = borderSize,
+                        cornerRadius = innerCorner,
+                        style = borderStroke,
+                    )
                 }
-            } else {
-                Spacer(modifier = Modifier.height(18.dp))
             }
+            .clickable(
+                enabled = enabled,
+                role = Role.Switch,
+                onClick = { onCheckedChange(!checked) },
+            )
+            .padding(
+                horizontal = if (compact) 12.dp else 14.dp,
+                vertical = if (compact) 8.dp else 12.dp,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = if (checked) {
+                    colorScheme.primary
+                } else {
+                    colorScheme.onSurfaceVariant
+                },
+                modifier = Modifier.size(18.dp),
+            )
+        }
+
+        Column {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Medium,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = if (checked) "On" else "Off",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (checked) {
+                    colorScheme.primary
+                } else {
+                    colorScheme.onSurfaceVariant
+                },
+            )
+        }
+
+        if (checked) {
+            Box(
+                modifier = Modifier
+                    .size(18.dp)
+                    .drawBehind {
+                        drawCircle(color = colorScheme.primary)
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    tint = colorScheme.onPrimary,
+                    modifier = Modifier.size(12.dp),
+                )
+            }
+        } else {
+            Spacer(modifier = Modifier.height(18.dp))
         }
     }
 }
@@ -444,32 +848,32 @@ fun FlowOptionActionTile(
     enabled: Boolean = true,
     destructive: Boolean = false,
 ) {
-    val shape = RoundedCornerShape(14.dp)
+    val colorScheme = MaterialTheme.colorScheme
     val containerColor = if (destructive) {
-        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
+        colorScheme.errorContainer.copy(alpha = 0.45f)
     } else {
-        MaterialTheme.colorScheme.surfaceContainerLow
+        colorScheme.surfaceContainerLow
     }
     val borderColor = if (destructive) {
-        MaterialTheme.colorScheme.error.copy(alpha = 0.4f)
+        colorScheme.error.copy(alpha = 0.4f)
     } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+        colorScheme.outlineVariant.copy(alpha = 0.7f)
     }
     val tint = if (destructive) {
-        MaterialTheme.colorScheme.error
+        colorScheme.error
     } else {
-        MaterialTheme.colorScheme.onSurface
+        colorScheme.onSurface
     }
 
     Surface(
         modifier = modifier,
-        shape = shape,
+        shape = CollapsedTileShape,
         color = containerColor,
         border = BorderStroke(1.dp, borderColor),
     ) {
         Row(
             modifier = Modifier
-                .clip(shape)
+                .clip(CollapsedTileShape)
                 .clickable(
                     enabled = enabled,
                     role = Role.Button,
@@ -504,9 +908,9 @@ fun FlowOptionActionTile(
                         text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = if (destructive) {
-                            MaterialTheme.colorScheme.onErrorContainer
+                            colorScheme.onErrorContainer
                         } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
+                            colorScheme.onSurfaceVariant
                         },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

@@ -83,6 +83,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.udevel.flow.options.lib.FlowOptions
 import com.udevel.flow.options.lib.FlowOptionsExpansionMode
+import com.udevel.flow.options.lib.FlowOptionsExpansionStyle
 import com.udevel.flow.options.lib.rememberFlowOptionsState
 import com.udevel.flow.options.ui.theme.AccentPreset
 import com.udevel.flow.options.ui.theme.AppThemeMode
@@ -114,6 +115,7 @@ private enum class LogLevel(val label: String, val detail: String) {
 @Composable
 fun FlowOptionsSampleApp(
     initialExpandedKeys: Set<Any> = emptySet(),
+    initialExpansionStyle: FlowOptionsExpansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
 ) {
     var themeMode by remember { mutableStateOf(AppThemeMode.System) }
     var accentPreset by remember { mutableStateOf(AccentPreset.Indigo) }
@@ -128,6 +130,7 @@ fun FlowOptionsSampleApp(
             accentPreset = accentPreset,
             onAccentPresetChange = { accentPreset = it },
             initialExpandedKeys = initialExpandedKeys,
+            initialExpansionStyle = initialExpansionStyle,
         )
     }
 }
@@ -140,8 +143,10 @@ fun FlowOptionsSampleScreen(
     accentPreset: AccentPreset,
     onAccentPresetChange: (AccentPreset) -> Unit,
     initialExpandedKeys: Set<Any> = emptySet(),
+    initialExpansionStyle: FlowOptionsExpansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
 ) {
     var expansionMode by remember { mutableStateOf(FlowOptionsExpansionMode.Single) }
+    var expansionStyle by remember { mutableStateOf(initialExpansionStyle) }
     val flowOptionsState = rememberFlowOptionsState(
         initialExpandedKeys = initialExpandedKeys,
         expansionMode = expansionMode,
@@ -238,30 +243,66 @@ fun FlowOptionsSampleScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            // Mode selector bar so we can live-test Single vs Multiple expansion
-            Row(
+            // Live controls so we can compare Style (A: Reflow vs C: Drawer) & Mode (Single vs Multiple)
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    text = "Expansion mode",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                SingleChoiceSegmentedButtonRow {
-                    FlowOptionsExpansionMode.entries.forEachIndexed { index, mode ->
-                        SegmentedButton(
-                            selected = expansionMode == mode,
-                            onClick = { expansionMode = mode },
-                            shape = SegmentedButtonDefaults.itemShape(
-                                index = index,
-                                count = FlowOptionsExpansionMode.entries.size,
-                            ),
-                        ) {
-                            Text(mode.name)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Layout style",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    SingleChoiceSegmentedButtonRow {
+                        val styles = FlowOptionsExpansionStyle.entries
+                        styles.forEachIndexed { index, style ->
+                            val label = when (style) {
+                                FlowOptionsExpansionStyle.InOrderReflow -> "Reflow (A)"
+                                FlowOptionsExpansionStyle.RowPreservingDrawer -> "Drawer (C)"
+                            }
+                            SegmentedButton(
+                                selected = expansionStyle == style,
+                                onClick = { expansionStyle = style },
+                                shape = SegmentedButtonDefaults.itemShape(
+                                    index = index,
+                                    count = styles.size,
+                                ),
+                            ) {
+                                Text(label)
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Expansion mode",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    SingleChoiceSegmentedButtonRow {
+                        FlowOptionsExpansionMode.entries.forEachIndexed { index, mode ->
+                            SegmentedButton(
+                                selected = expansionMode == mode,
+                                onClick = { expansionMode = mode },
+                                shape = SegmentedButtonDefaults.itemShape(
+                                    index = index,
+                                    count = FlowOptionsExpansionMode.entries.size,
+                                ),
+                            ) {
+                                Text(mode.name)
+                            }
                         }
                     }
                 }
@@ -269,6 +310,7 @@ fun FlowOptionsSampleScreen(
 
             FlowOptions(
                 state = flowOptionsState,
+                expansionStyle = expansionStyle,
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(
                     start = 16.dp,
@@ -821,6 +863,18 @@ private fun FlowOptionsSampleCollapsedPreview() {
 
 @Preview(showBackground = true, widthDp = 412, heightDp = 892)
 @Composable
-private fun FlowOptionsSampleExpandedPreview() {
-    FlowOptionsSampleApp(initialExpandedKeys = setOf("accent"))
+private fun FlowOptionsSampleExpandedReflowPreview() {
+    FlowOptionsSampleApp(
+        initialExpandedKeys = setOf("accent"),
+        initialExpansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
+    )
+}
+
+@Preview(showBackground = true, widthDp = 412, heightDp = 892)
+@Composable
+private fun FlowOptionsSampleExpandedDrawerPreview() {
+    FlowOptionsSampleApp(
+        initialExpandedKeys = setOf("accent"),
+        initialExpansionStyle = FlowOptionsExpansionStyle.RowPreservingDrawer,
+    )
 }

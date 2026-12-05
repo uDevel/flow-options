@@ -1,11 +1,28 @@
 package com.udevel.flow.options.lib
 
+import androidx.compose.runtime.snapshots.Snapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FlowOptionsStateTest {
+
+    @Test
+    fun discardedSnapshot_keepsSingleExpansionMode() {
+        val state = FlowOptionsState(initialExpandedKeys = setOf("theme"))
+        val snapshot = Snapshot.takeMutableSnapshot()
+        try {
+            snapshot.enter { state.expansionMode = FlowOptionsExpansionMode.Multiple }
+        } finally {
+            snapshot.dispose()
+        }
+
+        state.expand("accent")
+
+        assertEquals(FlowOptionsExpansionMode.Single, state.expansionMode)
+        assertEquals(setOf<Any>("accent"), state.expandedKeys)
+    }
 
     @Test
     fun singleMode_expandingSecondItemCollapsesFirst() {

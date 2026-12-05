@@ -1,6 +1,12 @@
 package com.udevel.flow.options.lib
 
+import androidx.collection.MutableObjectLongMap
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
@@ -11,7 +17,15 @@ import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.fastForEach
+import androidx.compose.ui.util.fastForEachIndexed
+import androidx.compose.ui.util.packInts
+import androidx.compose.ui.util.unpackInt1
+import androidx.compose.ui.util.unpackInt2
+
+// ── Parent data for Model A (InOrderReflow) ──────────────────────────────────────────────────────────
 
 internal data class FlowOptionParentData(
     val fullWidth: Boolean = false,
@@ -46,14 +60,103 @@ private data class FlowOptionFullWidthElement(
 fun Modifier.flowOptionFullWidth(fullWidth: Boolean = true): Modifier =
     this then FlowOptionFullWidthElement(fullWidth)
 
+// ── Parent data for Model C (RowPreservingDrawer) ──────────────────────────────────
+
+internal data class FlowDrawerTileParentData(
+    val key: Any,
+    val fullWidth: Boolean = false,
+)
+
+private class FlowDrawerTileNode(
+    var key: Any,
+    var fullWidth: Boolean,
+) : Modifier.Node(), ParentDataModifierNode {
+    override fun Density.modifyParentData(parentData: Any?): Any {
+        return FlowDrawerTileParentData(key = key, fullWidth = fullWidth)
+    }
+}
+
+private data class FlowDrawerTileElement(
+    val key: Any,
+    val fullWidth: Boolean,
+) : ModifierNodeElement<FlowDrawerTileNode>() {
+    override fun create(): FlowDrawerTileNode = FlowDrawerTileNode(key = key, fullWidth = fullWidth)
+
+    override fun update(node: FlowDrawerTileNode) {
+        node.key = key
+        node.fullWidth = fullWidth
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "flowDrawerTile"
+        properties["key"] = key
+        properties["fullWidth"] = fullWidth
+    }
+}
+
+internal fun Modifier.flowDrawerTile(key: Any, fullWidth: Boolean = false): Modifier =
+    this then FlowDrawerTileElement(key = key, fullWidth = fullWidth)
+
+private data class FlowDrawerPanelElement(
+    val anchorKey: Any,
+    val anchorGeometry: FlowDrawerAnchorGeometry,
+) : ModifierNodeElement<FlowDrawerPanelNode>() {
+    override fun create(): FlowDrawerPanelNode = FlowDrawerPanelNode(this)
+
+    override fun update(node: FlowDrawerPanelNode) {
+        node.data = this
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "flowDrawerPanel"
+        properties["anchorKey"] = anchorKey
+    }
+}
+
+private class FlowDrawerPanelNode(
+    var data: FlowDrawerPanelElement,
+) : Modifier.Node(), ParentDataModifierNode {
+    override fun Density.modifyParentData(parentData: Any?): Any = data
+}
+
+internal fun Modifier.flowDrawerPanel(
+    anchorKey: Any,
+    anchorGeometry: FlowDrawerAnchorGeometry,
+): Modifier = this then FlowDrawerPanelElement(anchorKey, anchorGeometry)
+
+/** Geometry belongs to one keyed drawer, so removing it also releases its anchor. */
+@Stable
+internal class FlowDrawerAnchorGeometry {
+    // Read by the pointer's draw modifier, so moving the anchor invalidates drawing only.
+    private var centerX by mutableFloatStateOf(Float.NaN)
+    val centerXInPanel: Float? get() = centerX.takeUnless { it.isNaN() }
+
+    var topOffsetFromPanelPx by mutableIntStateOf(0)
+        private set
+
+    fun update(centerXInPanel: Float, topOffsetFromPanelPx: Int) {
+        centerX = centerXInPanel
+        this.topOffsetFromPanelPx = topOffsetFromPanelPx
+    }
+}
+
 private class FlowRowLine(
     val placeables: MutableList<Placeable> = mutableListOf(),
     var width: Int = 0,
     var height: Int = 0,
 )
 
+private class OrderedDrawer(
+    val tileIndex: Int,
+    val placeable: Placeable,
+    val anchorGeometry: FlowDrawerAnchorGeometry,
+) {
+    var anchorCenterX = 0f
+    var anchorTop = 0
+}
+
 /**
- * Flow layout where compact items wrap horizontally across rows, while any item marked with
+ * Model A layout: compact items wrap horizontally across rows, while any item marked with
  * [flowOptionFullWidth] breaks onto its own full-width row and expands to fit its intrinsic height.
  */
 @Composable
@@ -90,7 +193,7 @@ fun FlowOptionsFlowLayout(
             itemConstraints
         }
 
-        val lines = mutableListOf<FlowRowLine>()
+        val lines = ArrayList<FlowRowLine>(measurables.size)
         var currentLine = FlowRowLine()
 
         fun commitCurrentLine() {
@@ -100,7 +203,7 @@ fun FlowOptionsFlowLayout(
             }
         }
 
-        measurables.forEach { measurable ->
+        measurables.fastForEach { measurable ->
             val parentData = measurable.parentData as? FlowOptionParentData
             val isFullWidth = parentData?.fullWidth == true
 
@@ -137,24 +240,26 @@ fun FlowOptionsFlowLayout(
         }
         commitCurrentLine()
 
-        val totalHeight = if (lines.isEmpty()) {
-            0
-        } else {
-            lines.sumOf { it.height } + verticalSpacingPx * (lines.size - 1)
+        var totalHeight = 0
+        var maxRowWidth = 0
+        lines.fastForEachIndexed { index, line ->
+            totalHeight += line.height
+            if (index > 0) totalHeight += verticalSpacingPx
+            if (line.width > maxRowWidth) maxRowWidth = line.width
         }
 
         val layoutWidth = if (hasBoundedWidth) {
             maxWidth
         } else {
-            (lines.maxOfOrNull { it.width } ?: 0).coerceIn(constraints.minWidth, constraints.maxWidth)
+            maxRowWidth.coerceIn(constraints.minWidth, constraints.maxWidth)
         }
         val layoutHeight = totalHeight.coerceIn(constraints.minHeight, constraints.maxHeight)
 
         layout(layoutWidth, layoutHeight) {
             var y = 0
-            lines.forEach { line ->
+            lines.fastForEach { line ->
                 var x = 0
-                line.placeables.forEach { placeable ->
+                line.placeables.fastForEach { placeable ->
                     val yOffset = verticalAlignment.align(
                         size = placeable.height,
                         space = line.height,
@@ -163,6 +268,166 @@ fun FlowOptionsFlowLayout(
                     x += placeable.width + horizontalSpacingPx
                 }
                 y += line.height + verticalSpacingPx
+            }
+        }
+    }
+}
+
+/**
+ * Model C layout: tiles remain permanently anchored in their wrapping rows (zero horizontal
+ * reflow), while any active full-width drawer panels are inserted directly beneath the row
+ * containing their anchor tile.
+ */
+@Composable
+internal fun FlowOptionsDrawerLayout(
+    modifier: Modifier = Modifier,
+    horizontalSpacing: Dp = 8.dp,
+    verticalSpacing: Dp = 8.dp,
+    drawerTopSpacing: Dp = 2.dp,
+    verticalAlignment: Alignment.Vertical = Alignment.CenterVertically,
+    tilesContent: @Composable () -> Unit,
+    drawersContent: @Composable () -> Unit,
+) {
+    Layout(
+        contents = listOf(tilesContent, drawersContent),
+        modifier = modifier,
+    ) { (tileMeasurables, drawerMeasurables), constraints ->
+        val horizontalSpacingPx = horizontalSpacing.roundToPx()
+        val verticalSpacingPx = verticalSpacing.roundToPx()
+        val drawerTopSpacingPx = drawerTopSpacing.roundToPx()
+        val hasBoundedWidth = constraints.hasBoundedWidth
+        val maxWidth = constraints.maxWidth
+
+        val tileConstraints = Constraints(
+            minWidth = 0,
+            maxWidth = maxWidth,
+            minHeight = 0,
+            maxHeight = Constraints.Infinity,
+        )
+        val fullWidthConstraints = if (hasBoundedWidth) {
+            Constraints(
+                minWidth = maxWidth,
+                maxWidth = maxWidth,
+                minHeight = 0,
+                maxHeight = Constraints.Infinity,
+            )
+        } else {
+            tileConstraints
+        }
+
+        val tileLines = ArrayList<FlowRowLine>(tileMeasurables.size)
+        var currentLine = FlowRowLine()
+        val tilePositionByKey = if (drawerMeasurables.isNotEmpty()) {
+            MutableObjectLongMap<Any>(tileMeasurables.size)
+        } else {
+            null
+        }
+
+        fun commitCurrentLine() {
+            if (currentLine.placeables.isNotEmpty()) {
+                tileLines.add(currentLine)
+                currentLine = FlowRowLine()
+            }
+        }
+
+        tileMeasurables.fastForEach { measurable ->
+            val parentData = measurable.parentData as? FlowDrawerTileParentData
+            val tileKey = parentData?.key
+            val isFullWidth = parentData?.fullWidth == true
+            val placeable = measurable.measure(if (isFullWidth) fullWidthConstraints else tileConstraints)
+
+            val rowHasTiles = currentLine.placeables.isNotEmpty()
+            val projectedWidth = currentLine.width + horizontalSpacingPx + placeable.width
+            if (rowHasTiles && (isFullWidth || hasBoundedWidth && projectedWidth > maxWidth)) {
+                commitCurrentLine()
+            }
+
+            if (tileKey != null && tilePositionByKey != null) {
+                tilePositionByKey[tileKey] = packInts(tileLines.size, currentLine.placeables.size)
+            }
+            currentLine.width += if (currentLine.placeables.isEmpty()) {
+                placeable.width
+            } else {
+                horizontalSpacingPx + placeable.width
+            }
+            currentLine.height = maxOf(currentLine.height, placeable.height)
+            currentLine.placeables.add(placeable)
+            if (isFullWidth) commitCurrentLine()
+        }
+        commitCurrentLine()
+
+        val drawersByRow = tilePositionByKey?.let { positions ->
+            val rows = arrayOfNulls<MutableList<OrderedDrawer>>(tileLines.size)
+            drawerMeasurables.fastForEach { measurable ->
+                val data = measurable.parentData as? FlowDrawerPanelElement ?: return@fastForEach
+                val position = positions.getOrDefault(data.anchorKey, -1L)
+                if (position == -1L) return@fastForEach
+                val placeable = measurable.measure(fullWidthConstraints)
+                if (placeable.height > 0) {
+                    val rowIndex = unpackInt1(position)
+                    val bucket = rows[rowIndex] ?: ArrayList<OrderedDrawer>(2).also { rows[rowIndex] = it }
+                    bucket.add(OrderedDrawer(unpackInt2(position), placeable, data.anchorGeometry))
+                }
+            }
+            rows
+        }
+
+        var totalHeight = 0
+        var maxRowWidth = 0
+        tileLines.fastForEachIndexed { rowIndex, line ->
+            if (rowIndex > 0) totalHeight += verticalSpacingPx
+            totalHeight += line.height
+            maxRowWidth = maxOf(maxRowWidth, line.width)
+
+            val rowDrawers = drawersByRow?.get(rowIndex)
+            if (rowDrawers != null) {
+                if (rowDrawers.size > 1) rowDrawers.sortBy { it.tileIndex }
+                rowDrawers.fastForEachIndexed { drawerIndex, drawer ->
+                    val gap = if (drawerIndex == 0) drawerTopSpacingPx else verticalSpacingPx
+                    totalHeight += gap + drawer.placeable.height
+                }
+            }
+        }
+
+        val layoutWidth = if (hasBoundedWidth) {
+            maxWidth
+        } else {
+            maxRowWidth.coerceIn(constraints.minWidth, constraints.maxWidth)
+        }
+        val layoutHeight = totalHeight.coerceIn(constraints.minHeight, constraints.maxHeight)
+        val isRtl = layoutDirection == LayoutDirection.Rtl
+        val publishAnchorGeometry = !isLookingAhead
+
+        layout(layoutWidth, layoutHeight) {
+            var y = 0
+            tileLines.fastForEachIndexed { rowIndex, line ->
+                if (rowIndex > 0) y += verticalSpacingPx
+                val rowDrawers = drawersByRow?.get(rowIndex)
+                var x = 0
+                var nextDrawerIndex = 0
+                line.placeables.fastForEachIndexed { tileIndex, placeable ->
+                    val tileTop = y + verticalAlignment.align(size = placeable.height, space = line.height)
+                    placeable.placeRelative(x = x, y = tileTop)
+                    if (publishAnchorGeometry && rowDrawers != null) {
+                        while (nextDrawerIndex < rowDrawers.size && rowDrawers[nextDrawerIndex].tileIndex == tileIndex) {
+                            val drawer = rowDrawers[nextDrawerIndex++]
+                            val centerFromStart = x + placeable.width / 2f
+                            drawer.anchorCenterX = if (isRtl) layoutWidth - centerFromStart else centerFromStart
+                            drawer.anchorTop = tileTop
+                        }
+                    }
+                    x += placeable.width + horizontalSpacingPx
+                }
+                y += line.height
+                rowDrawers?.fastForEachIndexed { drawerIndex, drawer ->
+                    y += if (drawerIndex == 0) drawerTopSpacingPx else verticalSpacingPx
+                    if (publishAnchorGeometry) {
+                        val panelLeft = if (isRtl) layoutWidth - drawer.placeable.width else 0
+                        drawer.anchorGeometry.update(drawer.anchorCenterX - panelLeft, y - drawer.anchorTop)
+                    }
+                    drawer.placeable.placeRelative(x = 0, y = y)
+                    y += drawer.placeable.height
+                }
             }
         }
     }

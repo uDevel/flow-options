@@ -1,7 +1,9 @@
 package com.udevel.flow.options.lib
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,6 +21,23 @@ enum class FlowOptionsExpansionMode {
 }
 
 /**
+ * Controls how expanded items are laid out relative to neighboring tiles in a flow section.
+ */
+enum class FlowOptionsExpansionStyle {
+    /**
+     * Model A: The tapped item itself widens to full width on its own row, reflowing neighboring
+     * items around it in strict declaration order.
+     */
+    InOrderReflow,
+
+    /**
+     * Model C: The tapped tile remains anchored in its original row (zero horizontal reflow),
+     * while a full-width detail drawer opens directly beneath that row pointing to the tile.
+     */
+    RowPreservingDrawer,
+}
+
+/**
  * State holder managing expansion state for a [FlowOptions] layout.
  */
 @Stable
@@ -30,9 +49,11 @@ class FlowOptionsState(
     var expansionMode: FlowOptionsExpansionMode
         get() = _expansionMode
         set(value) {
+            if (_expansionMode == value) return
             _expansionMode = value
-            if (value == FlowOptionsExpansionMode.Single && _expandedKeys.size > 1) {
-                _expandedKeys = setOf(_expandedKeys.last())
+            val currentKeys = _expandedKeys
+            if (value == FlowOptionsExpansionMode.Single && currentKeys.size > 1) {
+                _expandedKeys = setOf(currentKeys.last())
             }
         }
 
@@ -47,29 +68,31 @@ class FlowOptionsState(
     val expandedKeys: Set<Any>
         get() = _expandedKeys
 
-    val hasExpandedItems: Boolean
-        get() = _expandedKeys.isNotEmpty()
+    val hasExpandedItems: Boolean by computedStateOf { _expandedKeys.isNotEmpty() }
 
     fun isExpanded(key: Any): Boolean = key in _expandedKeys
 
     fun toggle(key: Any) {
-        if (isExpanded(key)) {
-            collapse(key)
+        val currentKeys = _expandedKeys
+        if (key in currentKeys) {
+            _expandedKeys = currentKeys - key
         } else {
             expand(key)
         }
     }
 
     fun expand(key: Any) {
+        val currentKeys = _expandedKeys
         _expandedKeys = when (_expansionMode) {
             FlowOptionsExpansionMode.Single -> setOf(key)
-            FlowOptionsExpansionMode.Multiple -> _expandedKeys + key
+            FlowOptionsExpansionMode.Multiple -> currentKeys + key
         }
     }
 
     fun collapse(key: Any) {
-        if (key in _expandedKeys) {
-            _expandedKeys = _expandedKeys - key
+        val currentKeys = _expandedKeys
+        if (key in currentKeys) {
+            _expandedKeys = currentKeys - key
         }
     }
 
@@ -91,7 +114,7 @@ fun rememberFlowOptionsState(
             initialExpansionMode = expansionMode,
         )
     }
-    if (state.expansionMode != expansionMode) {
+    SideEffect {
         state.expansionMode = expansionMode
     }
     return state
