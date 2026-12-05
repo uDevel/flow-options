@@ -9,11 +9,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -28,6 +30,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.udevel.flow.options.lib.FlowOptionCard
@@ -438,5 +441,69 @@ class FlowOptionComponentsTest {
         assertEquals(true, soundEnabled)
         onNodeWithText("Sound")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On))
+    }
+
+    @Test
+    fun narrowFlowOptionCardAnchorsChevronInsideBoundsInLtrAndRtl() = runComposeUiTest {
+        lateinit var density: Density
+        // 14.dp start padding + 18.dp chevron + 14.dp end padding = 46.dp, leaving 18.dp inside the
+        // header row so the 10.dp header spacing cannot fit.
+        setContent {
+            density = LocalDensity.current
+            MaterialTheme {
+                Column {
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        Box(modifier = Modifier.width(46.dp)) {
+                            FlowOptionCard(
+                                title = "Theme",
+                                isExpanded = false,
+                                onToggle = {},
+                                modifier = Modifier.testTag("narrow_ltr_card"),
+                            ) {}
+                        }
+                    }
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+                        Box(modifier = Modifier.width(46.dp)) {
+                            FlowOptionCard(
+                                title = "Accent",
+                                isExpanded = false,
+                                onToggle = {},
+                                modifier = Modifier.testTag("narrow_rtl_card"),
+                            ) {}
+                        }
+                    }
+                }
+            }
+        }
+
+        val expectedChevronPx = with(density) { 18.dp.toPx() }
+
+        val ltrCardBounds = onNodeWithTag("narrow_ltr_card", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val ltrChevronBounds = onNodeWithContentDescription("Expand Theme", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "LTR narrow chevron should keep full width (was ${ltrChevronBounds.width}px)",
+            ltrChevronBounds.width >= expectedChevronPx - 1f,
+        )
+        assertTrue(
+            "LTR narrow chevron ($ltrChevronBounds) should stay inside card ($ltrCardBounds)",
+            ltrChevronBounds.left >= ltrCardBounds.left - 0.5f &&
+                ltrChevronBounds.right <= ltrCardBounds.right + 0.5f,
+        )
+
+        val rtlCardBounds = onNodeWithTag("narrow_rtl_card", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val rtlChevronBounds = onNodeWithContentDescription("Expand Accent", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "RTL narrow chevron should keep full width (was ${rtlChevronBounds.width}px)",
+            rtlChevronBounds.width >= expectedChevronPx - 1f,
+        )
+        assertTrue(
+            "RTL narrow chevron ($rtlChevronBounds) should stay inside card ($rtlCardBounds)",
+            rtlChevronBounds.left >= rtlCardBounds.left - 0.5f &&
+                rtlChevronBounds.right <= rtlCardBounds.right + 0.5f,
+        )
     }
 }

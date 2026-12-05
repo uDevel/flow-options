@@ -182,7 +182,7 @@ private fun Modifier.fillApproachMaxWidth(): Modifier = this then FillApproachMa
  * Spaces leading items by [spacing] and pins the trailing item (e.g., chevron) to the end edge
  * when the row is stretched wider than its intrinsic content during collapse/expand animation.
  */
-private class EndAnchoredSpacedArrangement(
+internal class EndAnchoredSpacedArrangement(
     override val spacing: Dp,
 ) : Arrangement.Horizontal {
     override fun Density.arrange(
@@ -200,7 +200,7 @@ private class EndAnchoredSpacedArrangement(
                 outPositions[i] = cursor
                 cursor += sizes[i] + spacingPx
             }
-            outPositions[lastIndex] = maxOf(cursor, totalSize - sizes[lastIndex])
+            outPositions[lastIndex] = totalSize - sizes[lastIndex]
         } else {
             var cursor = totalSize
             for (i in 0 until lastIndex) {
@@ -208,7 +208,7 @@ private class EndAnchoredSpacedArrangement(
                 outPositions[i] = cursor
                 cursor -= spacingPx
             }
-            outPositions[lastIndex] = minOf(cursor - sizes[lastIndex], 0)
+            outPositions[lastIndex] = 0
         }
     }
 }

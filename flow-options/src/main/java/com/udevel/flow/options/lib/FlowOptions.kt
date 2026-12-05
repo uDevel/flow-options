@@ -37,12 +37,12 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.LookaheadScope
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.requireLayoutCoordinates
 import androidx.compose.ui.platform.InspectorInfo
@@ -514,9 +514,11 @@ fun FlowOptions(
             .then(scrollModifier),
     ) {
         LookaheadScope {
+            val lookaheadScopeRef = remember { OnDemandCoordinatesRef() }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .trackCoordinatesOnDemand(lookaheadScopeRef)
                     .padding(contentPadding),
                 verticalArrangement = Arrangement.spacedBy(sectionSpacing),
             ) {
@@ -562,6 +564,7 @@ fun FlowOptions(
                                                     item = item,
                                                     state = state,
                                                     lookaheadScope = this@LookaheadScope,
+                                                    lookaheadScopeRef = lookaheadScopeRef,
                                                     boundsTransform = boundsTransform,
                                                     autoBringIntoView = autoBringIntoView,
                                                     scrollState = resolvedScrollState,
@@ -631,6 +634,7 @@ private fun FlowOptionReflowItem(
     item: FlowOptionItemDefinition,
     state: FlowOptionsState,
     lookaheadScope: LookaheadScope,
+    lookaheadScopeRef: OnDemandCoordinatesRef,
     boundsTransform: BoundsTransform,
     autoBringIntoView: Boolean,
     scrollState: ScrollState?,
@@ -657,6 +661,8 @@ private fun FlowOptionReflowItem(
     }
     val isCollapsing = rememberIsCollapsingTransition(
         isExpanded = isExpanded,
+        lookaheadScope = lookaheadScope,
+        lookaheadScopeRef = lookaheadScopeRef,
         itemRef = bringIntoViewHandle.itemRef,
     )
     val itemZIndex = when {
@@ -693,6 +699,8 @@ private fun FlowOptionReflowItem(
 @Composable
 private fun rememberIsCollapsingTransition(
     isExpanded: Boolean,
+    lookaheadScope: LookaheadScope,
+    lookaheadScopeRef: OnDemandCoordinatesRef,
     itemRef: OnDemandCoordinatesRef,
 ): Boolean {
     var settledExpanded by remember { mutableStateOf(isExpanded) }
@@ -709,35 +717,52 @@ private fun rememberIsCollapsingTransition(
             settledExpanded = false
             return@LaunchedEffect
         }
-        val maxDurationNanos = (700_000_000L * motionScale.coerceIn(0.25f, 4f)).toLong()
-        val startNanos = withFrameNanos { it }
-        var lastX = Float.NaN
-        var lastY = Float.NaN
-        var lastWidth = -1
-        var lastHeight = -1
+
+        var lastTargetX = Float.NaN
+        var lastTargetY = Float.NaN
+        var lastTargetSize = IntSize.Zero
         var settledFrames = 0
 
+        // Wait one frame so lookahead computes the collapsed target bounds and animateBounds
+        // starts before checking whether current bounds have reached target bounds.
         while (true) {
-            val frameNanos = withFrameNanos { it }
-            if (frameNanos - startNanos >= maxDurationNanos) break
-            val coords = itemRef.currentCoordinates() ?: break
-            val pos = coords.positionInRoot()
-            val size = coords.size
-            val stable = !lastX.isNaN() &&
-                abs(pos.x - lastX) < 0.5f &&
-                abs(pos.y - lastY) < 0.5f &&
-                size.width == lastWidth &&
-                size.height == lastHeight
-            if (stable) {
+            withFrameNanos { }
+            val scopeCoords = lookaheadScopeRef.currentCoordinates() ?: break
+            val itemCoords = itemRef.currentCoordinates() ?: break
+            val targetSize: IntSize
+            val targetPos: Offset
+            with(lookaheadScope) {
+                targetSize = itemCoords.toLookaheadCoordinates().size
+                targetPos = scopeCoords.localLookaheadPositionOf(
+                    sourceCoordinates = itemCoords,
+                    includeMotionFrameOfReference = true,
+                )
+            }
+            val currentPos = scopeCoords.localPositionOf(
+                sourceCoordinates = itemCoords,
+                relativeToSource = Offset.Zero,
+                includeMotionFrameOfReference = true,
+            )
+            val currentSize = itemCoords.size
+
+            val atTarget = abs(currentPos.x - targetPos.x) < 0.5f &&
+                abs(currentPos.y - targetPos.y) < 0.5f &&
+                currentSize == targetSize
+            val targetStable = !lastTargetX.isNaN() &&
+                abs(targetPos.x - lastTargetX) < 0.5f &&
+                abs(targetPos.y - lastTargetY) < 0.5f &&
+                targetSize == lastTargetSize
+
+            if (atTarget && targetStable) {
                 settledFrames++
-                if (settledFrames >= 3) break
+                if (settledFrames >= 2) break
             } else {
                 settledFrames = 0
             }
-            lastX = pos.x
-            lastY = pos.y
-            lastWidth = size.width
-            lastHeight = size.height
+
+            lastTargetX = targetPos.x
+            lastTargetY = targetPos.y
+            lastTargetSize = targetSize
         }
         settledExpanded = false
     }
@@ -924,13 +949,6 @@ private suspend fun glideIntoView(
     extraTopPx: () -> Float,
 ) {
     val motionScale = currentCoroutineContext()[MotionDurationScale]?.scaleFactor ?: 1f
-    val maxDurationNanos = (900_000_000L * motionScale.coerceIn(0.25f, 4f)).toLong()
-    val startNanos = withFrameNanos { it }
-    var lastFrameNanos: Long
-    var lastTop = Float.NaN
-    var lastBottom = Float.NaN
-    var settledFrames = 0
-
     var sampledTop = 0f
     var sampledBottom = 0f
     var sampledDelta = 0f
@@ -978,6 +996,16 @@ private suspend fun glideIntoView(
         return
     }
 
+    val effectiveMotionScale = motionScale.coerceAtLeast(0.25f)
+    val maxDurationNanos = (900_000_000.0 * effectiveMotionScale).toLong()
+    val phase1StableNanos = (100_000_000.0 * effectiveMotionScale).toLong()
+    val phase2StableNanos = (65_000_000.0 * effectiveMotionScale).toLong()
+    val startNanos = withFrameNanos { it }
+    var lastFrameNanos: Long
+    var stableAnchorTop = Float.NaN
+    var stableAnchorBottom = Float.NaN
+    var stableSinceNanos = startNanos
+
     // Phase 1: Observe frames until either scrolling is actually needed or expansion settles in-view.
     while (true) {
         val frameNanos = withFrameNanos { it }
@@ -986,28 +1014,27 @@ private suspend fun glideIntoView(
         if (sampleBounds()) {
             if (abs(sampledDelta) >= 1f) {
                 lastFrameNanos = frameNanos
-                lastTop = sampledTop
-                lastBottom = sampledBottom
+                stableAnchorTop = sampledTop
+                stableAnchorBottom = sampledBottom
+                stableSinceNanos = frameNanos
                 break
             }
-            val boundsStable = !lastTop.isNaN() &&
-                abs(sampledTop - lastTop) < 0.5f &&
-                abs(sampledBottom - lastBottom) < 0.5f
+            val boundsStable = !stableAnchorTop.isNaN() &&
+                abs(sampledTop - stableAnchorTop) < 0.5f &&
+                abs(sampledBottom - stableAnchorBottom) < 0.5f
             if (boundsStable) {
-                settledFrames++
-                if (settledFrames >= 6) return
+                if (frameNanos - stableSinceNanos >= phase1StableNanos) return
             } else {
-                settledFrames = 0
+                stableAnchorTop = sampledTop
+                stableAnchorBottom = sampledBottom
+                stableSinceNanos = frameNanos
             }
-            lastTop = sampledTop
-            lastBottom = sampledBottom
         }
     }
 
     // Phase 2: Hold one ScrollScope transaction so user touch (UserInput) cancels us cleanly,
     // and glide smoothly in lockstep with the expanding bounds until settled.
-    val smoothingRate = 20f / motionScale.coerceIn(0.25f, 4f)
-    settledFrames = 0
+    val smoothingRate = 20f / effectiveMotionScale
     scrollState.scroll(MutatePriority.Default) {
         while (true) {
             val frameNanos = withFrameNanos { it }
@@ -1025,19 +1052,17 @@ private suspend fun glideIntoView(
                 scrollBy(step)
             }
 
-            val boundsStable = !lastTop.isNaN() &&
-                abs(sampledTop - lastTop) < 0.5f &&
-                abs(sampledBottom - lastBottom) < 0.5f
+            val boundsStable = !stableAnchorTop.isNaN() &&
+                abs(sampledTop - stableAnchorTop) < 0.5f &&
+                abs(sampledBottom - stableAnchorBottom) < 0.5f
 
             if (boundsStable && abs(sampledDelta) < 1f) {
-                settledFrames++
-                if (settledFrames >= 4) break
+                if (frameNanos - stableSinceNanos >= phase2StableNanos) break
             } else {
-                settledFrames = 0
+                stableAnchorTop = sampledTop
+                stableAnchorBottom = sampledBottom
+                stableSinceNanos = frameNanos
             }
-
-            lastTop = sampledTop
-            lastBottom = sampledBottom
         }
     }
 }
@@ -1049,20 +1074,35 @@ private suspend fun fallbackBringIntoView(
 ) {
     val motionScale = currentCoroutineContext()[MotionDurationScale]?.scaleFactor ?: 1f
     if (motionScale <= 0f) {
-        withFrameNanos { }
-        val finalSize = handle.itemRef.currentSize()
-        if (finalSize.height > 0) {
-            handle.requester.bringIntoView(
-                buildBringIntoViewRect(
-                    size = finalSize,
+        var lastRequestedRect: Rect? = null
+        var lastSize = IntSize.Zero
+        var stableFrames = 0
+        repeat(8) {
+            withFrameNanos { }
+            val size = handle.itemRef.currentSize()
+            if (size.height > 0) {
+                val rect = buildBringIntoViewRect(
+                    size = size,
                     extraTopPx = extraTopPx(),
                     paddingPx = paddingPx,
                 )
-            )
+                if (rect != lastRequestedRect) {
+                    lastRequestedRect = rect
+                    handle.requester.bringIntoView(rect)
+                }
+                if (size == lastSize) {
+                    stableFrames++
+                    if (stableFrames >= 2) return
+                } else {
+                    stableFrames = 0
+                }
+            }
+            lastSize = size
         }
         return
     }
 
+    val effectiveMotionScale = motionScale.coerceAtLeast(0.25f)
     delay(90.milliseconds)
     val initialSize = handle.itemRef.currentSize()
     if (initialSize.height > 0) {
@@ -1078,10 +1118,11 @@ private suspend fun fallbackBringIntoView(
     var observedHeight = handle.itemRef.currentSize().height
     var stableChecks = 0
     var elapsedMs = 90L
-    val maxElapsedMs = (650L * motionScale.coerceIn(0.25f, 4f)).toLong()
+    val pollIntervalMs = (50.0 * effectiveMotionScale).toLong().coerceIn(50L, 250L)
+    val maxElapsedMs = (650.0 * effectiveMotionScale).toLong()
     while (elapsedMs < maxElapsedMs && stableChecks < 2) {
-        delay(50.milliseconds)
-        elapsedMs += 50L
+        delay(pollIntervalMs.milliseconds)
+        elapsedMs += pollIntervalMs
         val height = handle.itemRef.currentSize().height
         if (height > 0 && height == observedHeight) {
             stableChecks++

@@ -2,6 +2,10 @@ package com.udevel.flow.options
 
 import android.os.SystemClock
 import androidx.activity.compose.setContent
+import androidx.compose.animation.BoundsTransform
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,16 +14,20 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.AltRoute
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -672,6 +680,365 @@ class FlowOptionsReflowTest {
                 "Reduced motion should jump scroll into view immediately without gliding " +
                     "(after5Frames=$scrollAfterReducedMotion, final=$finalScroll)",
                 scrollAfterReducedMotion > 50 && abs(finalScroll - scrollAfterReducedMotion) <= 2,
+            )
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalTestApi::class)
+    fun collapsingCardStaysElevatedOverSiblingsDuringLongBoundsTween() {
+        val state = FlowOptionsState(
+            initialExpandedKeys = setOf("accent"),
+            initialExpansionMode = FlowOptionsExpansionMode.Single,
+        )
+        val animationScale = object : MotionDurationScale {
+            override val scaleFactor = 1f
+        }
+        val longBoundsTransform = BoundsTransform { _, _ ->
+            tween(durationMillis = 1500, easing = LinearEasing)
+        }
+        val drawOrder = mutableListOf<String>()
+        var drawNonce by mutableIntStateOf(0)
+
+        runComposeUiTest(ComposeUiTestConfig(effectContext = animationScale)) {
+            setContent {
+                MaterialTheme {
+                    FlowOptions(
+                        modifier = Modifier.width(360.dp),
+                        state = state,
+                        expansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
+                        boundsTransform = longBoundsTransform,
+                        autoBringIntoView = false,
+                        contentPadding = PaddingValues(16.dp),
+                        scrollable = false,
+                    ) {
+                        section(key = "appearance") {
+                            item(key = "theme") {
+                                Box(Modifier.width(100.dp).height(56.dp))
+                            }
+                            item(key = "accent") {
+                                Box(
+                                    modifier = Modifier
+                                        .then(if (isExpanded) Modifier.fillMaxWidth() else Modifier.width(110.dp))
+                                        .height(if (isExpanded) 240.dp else 56.dp)
+                                        .drawBehind {
+                                            drawNonce
+                                            drawOrder.add("accent")
+                                        },
+                                )
+                            }
+                            item(key = "text_scale") {
+                                Box(
+                                    modifier = Modifier
+                                        .width(120.dp)
+                                        .height(56.dp)
+                                        .drawBehind {
+                                            drawNonce
+                                            drawOrder.add("text_scale")
+                                        },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            fun sampleDrawOrder(): List<String> {
+                runOnIdle {
+                    drawOrder.clear()
+                    drawNonce++
+                }
+                waitForIdle()
+                return drawOrder.toList()
+            }
+
+            mainClock.autoAdvance = false
+            runOnIdle { state.collapse("accent") }
+
+            // Advance past the old 700ms cutoff while the 1500ms bounds tween is still collapsing.
+            mainClock.advanceTimeBy(900L)
+            val orderAt900ms = sampleDrawOrder()
+            assertTrue(
+                "Collapsing card should still draw after later sibling at 900ms (order=$orderAt900ms)",
+                orderAt900ms.lastIndexOf("accent") > orderAt900ms.lastIndexOf("text_scale"),
+            )
+
+            mainClock.advanceTimeBy(400L)
+            val orderAt1300ms = sampleDrawOrder()
+            assertTrue(
+                "Collapsing card should still draw after later sibling at 1300ms (order=$orderAt1300ms)",
+                orderAt1300ms.lastIndexOf("accent") > orderAt1300ms.lastIndexOf("text_scale"),
+            )
+
+            // Let the 1500ms tween complete and settle.
+            mainClock.advanceTimeBy(400L)
+            repeat(5) { mainClock.advanceTimeByFrame() }
+            val settledOrder = sampleDrawOrder()
+            assertTrue(
+                "Collapsed card should return to normal sibling draw order after tween completes " +
+                    "(order=$settledOrder)",
+                settledOrder.lastIndexOf("accent") < settledOrder.lastIndexOf("text_scale"),
+            )
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalTestApi::class)
+    fun collapsingCardStaysElevatedOverSiblingsDuringDelayedBoundsTween() {
+        val state = FlowOptionsState(
+            initialExpandedKeys = setOf("accent"),
+            initialExpansionMode = FlowOptionsExpansionMode.Single,
+        )
+        val animationScale = object : MotionDurationScale {
+            override val scaleFactor = 1f
+        }
+        val delayedBoundsTransform = BoundsTransform { _, _ ->
+            tween(durationMillis = 300, delayMillis = 150, easing = LinearEasing)
+        }
+        val drawOrder = mutableListOf<String>()
+        var drawNonce by mutableIntStateOf(0)
+
+        runComposeUiTest(ComposeUiTestConfig(effectContext = animationScale)) {
+            setContent {
+                MaterialTheme {
+                    FlowOptions(
+                        modifier = Modifier.width(360.dp),
+                        state = state,
+                        expansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
+                        boundsTransform = delayedBoundsTransform,
+                        autoBringIntoView = false,
+                        contentPadding = PaddingValues(16.dp),
+                        scrollable = false,
+                    ) {
+                        section(key = "appearance") {
+                            item(key = "theme") {
+                                Box(Modifier.width(100.dp).height(56.dp))
+                            }
+                            item(key = "accent") {
+                                Box(
+                                    modifier = Modifier
+                                        .then(if (isExpanded) Modifier.fillMaxWidth() else Modifier.width(110.dp))
+                                        .height(if (isExpanded) 240.dp else 56.dp)
+                                        .drawBehind {
+                                            drawNonce
+                                            drawOrder.add("accent")
+                                        },
+                                )
+                            }
+                            item(key = "text_scale") {
+                                Box(
+                                    modifier = Modifier
+                                        .width(120.dp)
+                                        .height(56.dp)
+                                        .drawBehind {
+                                            drawNonce
+                                            drawOrder.add("text_scale")
+                                        },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            fun sampleDrawOrder(): List<String> {
+                runOnIdle {
+                    drawOrder.clear()
+                    drawNonce++
+                }
+                waitForIdle()
+                return drawOrder.toList()
+            }
+
+            mainClock.autoAdvance = false
+            runOnIdle { state.collapse("accent") }
+
+            // Step frame-by-frame during the 150ms delay where coordinates remain unchanged.
+            repeat(5) { mainClock.advanceTimeByFrame() }
+            val orderDuringDelay = sampleDrawOrder()
+            assertTrue(
+                "Collapsing card should stay elevated during start delay (order=$orderDuringDelay)",
+                orderDuringDelay.lastIndexOf("accent") > orderDuringDelay.lastIndexOf("text_scale"),
+            )
+
+            // Check again mid-tween after movement begins.
+            mainClock.advanceTimeBy(200L)
+            val orderMidTween = sampleDrawOrder()
+            assertTrue(
+                "Collapsing card should stay elevated mid-tween (order=$orderMidTween)",
+                orderMidTween.lastIndexOf("accent") > orderMidTween.lastIndexOf("text_scale"),
+            )
+
+            // Complete delay (150ms) + duration (300ms) and verify zIndex resets.
+            mainClock.advanceTimeBy(300L)
+            repeat(5) { mainClock.advanceTimeByFrame() }
+            val settledOrder = sampleDrawOrder()
+            assertTrue(
+                "Collapsed card should return to normal sibling draw order after delayed tween finishes " +
+                    "(order=$settledOrder)",
+                settledOrder.lastIndexOf("accent") < settledOrder.lastIndexOf("text_scale"),
+            )
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalTestApi::class)
+    fun highMotionScaleAutoScrollTracksFullExpandedBottomEdge() {
+        val state = FlowOptionsState(initialExpansionMode = FlowOptionsExpansionMode.Single)
+        val slowMotion = object : MotionDurationScale {
+            override val scaleFactor = 10f
+        }
+        val slowBoundsTransform = BoundsTransform { _, _ ->
+            tween(durationMillis = 500, easing = LinearEasing)
+        }
+        lateinit var scrollState: ScrollState
+
+        runComposeUiTest(ComposeUiTestConfig(effectContext = slowMotion)) {
+            setContent {
+                scrollState = rememberScrollState()
+                MaterialTheme {
+                    FlowOptions(
+                        modifier = Modifier
+                            .testTag("slow_viewport")
+                            .width(360.dp)
+                            .height(220.dp),
+                        state = state,
+                        scrollState = scrollState,
+                        expansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
+                        boundsTransform = slowBoundsTransform,
+                        contentPadding = PaddingValues(16.dp),
+                    ) {
+                        section(key = "list") {
+                            item(key = "top_spacer", fullWidth = true) {
+                                Box(Modifier.fillMaxWidth().height(160.dp))
+                            }
+                            item(key = "bottom_card") {
+                                Box(
+                                    modifier = Modifier
+                                        .testTag("slow_bottom_card")
+                                        .then(if (isExpanded) Modifier.fillMaxWidth() else Modifier.width(120.dp))
+                                        .height(if (isExpanded) 180.dp else 48.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            mainClock.autoAdvance = false
+            runOnIdle { state.expand("bottom_card") }
+
+            // Advance 3.6 seconds (225 frames) - previously the 4x timeout cap cut off here while
+            // the 500ms tween at 10x scale still had 1.4 seconds remaining.
+            repeat(225) {
+                mainClock.advanceTimeByFrame()
+            }
+            val scrollAtOldCutoff = scrollState.value
+
+            // Advance past the full 5s tween plus settle window (another 225 frames = 3.6s).
+            repeat(225) {
+                mainClock.advanceTimeByFrame()
+            }
+            mainClock.autoAdvance = true
+            waitForIdle()
+
+            val finalScroll = scrollState.value
+            val viewportBounds = onNodeWithTag("slow_viewport", useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot
+            val cardBounds = onNodeWithTag("slow_bottom_card", useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot
+
+            assertTrue(
+                "Auto-scroll should keep tracking past 3.6s at 10x motion scale " +
+                    "(at3600ms=$scrollAtOldCutoff, final=$finalScroll)",
+                finalScroll > scrollAtOldCutoff + 10,
+            )
+            assertTrue(
+                "Expanded card bottom (${cardBounds.bottom}) should stay inside viewport " +
+                    "(${viewportBounds.bottom}) at 10x motion scale",
+                cardBounds.bottom <= viewportBounds.bottom + 1f,
+            )
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalTestApi::class)
+    fun reducedMotionInExternalScrollContainerBringsFullyExpandedCardIntoView() {
+        val state = FlowOptionsState(initialExpansionMode = FlowOptionsExpansionMode.Single)
+        val reducedMotion = object : MotionDurationScale {
+            override val scaleFactor = 0f
+        }
+        lateinit var externalScrollState: ScrollState
+        lateinit var density: Density
+
+        runComposeUiTest(ComposeUiTestConfig(effectContext = reducedMotion)) {
+            setContent {
+                externalScrollState = rememberScrollState()
+                density = LocalDensity.current
+                MaterialTheme {
+                    Column(
+                        modifier = Modifier
+                            .testTag("external_viewport")
+                            .width(360.dp)
+                            .height(240.dp)
+                            .verticalScroll(externalScrollState),
+                    ) {
+                        FlowOptions(
+                            modifier = Modifier.fillMaxWidth(),
+                            state = state,
+                            expansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
+                            contentPadding = PaddingValues(16.dp),
+                            scrollable = false,
+                        ) {
+                            section(key = "list") {
+                                item(key = "top_spacer", fullWidth = true) {
+                                    Box(Modifier.fillMaxWidth().height(180.dp))
+                                }
+                                item(key = "bottom_card") {
+                                    FlowOptionCard(
+                                        title = "Bottom option",
+                                        isExpanded = isExpanded,
+                                        onToggle = ::toggle,
+                                        modifier = Modifier.testTag("external_bottom_card"),
+                                    ) {
+                                        Box(Modifier.fillMaxWidth().height(120.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            mainClock.autoAdvance = false
+            runOnIdle { state.expand("bottom_card") }
+            repeat(10) {
+                mainClock.advanceTimeByFrame()
+            }
+            val scrollAfterReducedMotion = externalScrollState.value
+            mainClock.autoAdvance = true
+            waitForIdle()
+            val finalScroll = externalScrollState.value
+
+            val viewportBounds = onNodeWithTag("external_viewport", useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot
+            val cardBounds = onNodeWithTag("external_bottom_card", useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot
+            val minExpandedHeightPx = with(density) { 120.dp.toPx() }
+
+            assertTrue(
+                "Card should be fully expanded (height=${cardBounds.height}px, expected > ${minExpandedHeightPx}px)",
+                cardBounds.height > minExpandedHeightPx,
+            )
+            assertTrue(
+                "External scroll container should have scrolled and settled " +
+                    "(after10Frames=$scrollAfterReducedMotion, final=$finalScroll)",
+                scrollAfterReducedMotion > 50 && abs(finalScroll - scrollAfterReducedMotion) <= 1,
+            )
+            assertTrue(
+                "Fully expanded card ($cardBounds) should be visible inside external viewport ($viewportBounds)",
+                cardBounds.top >= viewportBounds.top - 1f &&
+                    cardBounds.bottom <= viewportBounds.bottom + 1f,
             )
         }
     }
