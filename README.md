@@ -2,26 +2,37 @@
 
 [![Maven Central](https://img.shields.io/maven-central/v/io.github.udevel/flow-options)](https://central.sonatype.com/artifact/io.github.udevel/flow-options)
 
-A Jetpack Compose (Material 3) library for building sectioned preference and option screens where compact tiles wrap naturally in a flow layout and smoothly morph to full width with dynamic height when expanded.
+A Jetpack Compose (Material 3) library for building sectioned preference and option screens where compact tiles wrap naturally in a flow layout and expand smoothly to full width with dynamic height when tapped.
 
 ## Screenshots
 
-| Collapsed Flow | Full-Width Expansion | Dark Theme & Multiple Mode |
-| :---: | :---: | :---: |
-| <img src="docs/images/collapsed.png" alt="Collapsed flow options" width="260" /> | <img src="docs/images/expanded_single.png" alt="Single expanded option card" width="260" /> | <img src="docs/images/expanded_multiple_dark.png" alt="Dark theme with multiple expanded cards" width="260" /> |
+| Collapsed Flow (Divider) | In-Order Reflow (Model A) |
+| :---: | :---: |
+| <img src="docs/images/collapsed.png" alt="Collapsed flow options with section dividers" width="260" /> | <img src="docs/images/expanded_single.png" alt="Single expanded option card in Reflow mode" width="260" /> |
+
+| Row-Preserving Drawer (Model C) & Section Cards | Dark Theme, Multiple Mode & Section Cards |
+| :---: | :---: |
+| <img src="docs/images/expanded_drawer_card.png" alt="Row-preserving drawer panel inside a section card" width="260" /> | <img src="docs/images/expanded_multiple_dark.png" alt="Dark theme with multiple expanded cards inside section cards" width="260" /> |
 
 ## Features
 
-- **Wrapping Flow + Full-Width Expansion** — Compact tiles flow horizontally across rows; expanding an item breaks it onto its own full-width row sized to its intrinsic content height.
-- **Smooth Layout Reflow** — Powered by Compose `LookaheadScope` and `Modifier.animateBounds(...)`, so sibling tiles and section headers smoothly animate into their new positions.
+- **Two Expansion Styles (`FlowOptionsExpansionStyle`)**:
+  - **`InOrderReflow` (Model A)** — The tapped tile morphs to full width on its own row sized to its intrinsic height, smoothly reflowing siblings via Compose `LookaheadScope` and `Modifier.animateBounds(...)`.
+  - **`RowPreservingDrawer` (Model C)** — The tapped tile stays anchored in its original row with zero horizontal reflow while a full-width detail drawer opens beneath that row pointing to the active tile.
+- **Configurable Section Separation (`FlowOptionsSectionStyle`)**:
+  - **`Divider`** *(default)* — Animated hairline `FlowOptionSectionDivider` between adjacent sections.
+  - **`Card`** — Rounded Material 3 `FlowOptionSectionCard` grouping each section's header and tiles so resizing stays visually anchored to that section.
+  - **`None`** — Whitespace-only separation via `sectionSpacing`.
+  - Customize further with the `sectionDivider` and `sectionCard` composable slots.
 - **Single & Multiple Expansion Modes** — Switch between accordion behavior (`FlowOptionsExpansionMode.Single`) and concurrent expansions (`FlowOptionsExpansionMode.Multiple`) at runtime.
+- **Scroll Control, Bring-Into-View & Nesting** — Pass an external `ScrollState` or let `FlowOptions` manage scrolling internally with frame-synced `autoBringIntoView`, or embed nested `FlowOptions` containers with `scrollable = false`.
 - **Material 3 Ready-to-Use DSL** — Built-in `section`, `expandableOption`, `toggleOption`, `actionOption`, plus `item` for completely custom composables.
 - **Standalone Layout Primitive** — Use `FlowOptionsFlowLayout` and `Modifier.flowOptionFullWidth()` directly if you want full control over item styling.
 
 ## Project Structure
 
 - `:flow-options` — Android Library (`com.udevel.flow.options.lib`, `minSdk = 24`)
-- `:app` — Sample app demonstrating themes, accent swatches, sliders, schedules, multi-select channels, text editing, inline destructive confirmation, and Single/Multiple expansion modes.
+- `:app` — Sample app demonstrating Reflow (A) vs. Drawer (C) styles, Single vs. Multiple modes, None / Divider / Card section styles, nested flow options, themes, accent swatches, sliders, schedules, multi-select channels, text editing, and inline destructive confirmation.
 
 ## Installation
 
@@ -70,6 +81,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.udevel.flow.options.lib.FlowOptions
 import com.udevel.flow.options.lib.FlowOptionsExpansionMode
+import com.udevel.flow.options.lib.FlowOptionsExpansionStyle
+import com.udevel.flow.options.lib.FlowOptionsSectionStyle
 import com.udevel.flow.options.lib.rememberFlowOptionsState
 
 @Composable
@@ -79,7 +92,11 @@ fun SettingsScreen() {
     )
     var compactTiles by remember { mutableStateOf(false) }
 
-    FlowOptions(state = state) {
+    FlowOptions(
+        state = state,
+        expansionStyle = FlowOptionsExpansionStyle.InOrderReflow, // or RowPreservingDrawer
+        sectionStyle = FlowOptionsSectionStyle.Divider,           // None, Divider, or Card
+    ) {
         section(
             key = "appearance",
             title = "Appearance",
@@ -112,12 +129,29 @@ fun SettingsScreen() {
 }
 ```
 
+### Section Separation Styles
+
+Switch between whitespace, animated hairline dividers, or Material 3 section cards via `sectionStyle` — or customize the divider/card composable directly:
+
+```kotlin
+FlowOptions(
+    state = state,
+    sectionStyle = FlowOptionsSectionStyle.Card,
+    sectionSpacing = 16.dp,
+    sectionCard = { content ->
+        FlowOptionSectionCard(content = content)
+    },
+) {
+    // sections...
+}
+```
+
 ### Custom Items & Actions
 
 Inside any `section { ... }` block you can also use:
 
 - **`actionOption(...)`** — Compact clickable tile (supports `destructive = true` for error-tinted actions).
-- **`item(key, fullWidth = false) { ... }`** — Render any custom composable with access to `FlowOptionItemScope` (`isExpanded`, `toggle()`, `expand()`, `collapse()`). When `isExpanded` or `fullWidth` is `true`, the item automatically spans the full width of the container.
+- **`item(key, fullWidth = false, drawerContent = null) { ... }`** — Render any custom composable with access to `FlowOptionItemScope` (`isExpanded`, `toggle()`, `expand()`, `collapse()`). When `isExpanded` or `fullWidth` is `true`, the item automatically spans the full width in `InOrderReflow`; pass `drawerContent` to open an attached panel beneath the row in `RowPreservingDrawer`.
 
 ```kotlin
 section(key = "custom", title = "Custom") {
@@ -151,16 +185,21 @@ FlowOptionsFlowLayout(
 
 | Symbol | Description |
 | --- | --- |
-| `FlowOptions` | Main sectioned flow options container with `LookaheadScope` bounds animation and optional scrolling. |
+| `FlowOptions` | Main sectioned flow options container with `LookaheadScope` bounds animation, section separation styles, optional `ScrollState`, and auto bring-into-view. |
 | `FlowOptionsState` / `rememberFlowOptionsState` | Manages `expandedKeys`, `expansionMode`, `isExpanded`, `toggle`, `expand`, `collapse`, and `collapseAll`. |
 | `FlowOptionsExpansionMode` | `Single` (accordion) or `Multiple` (concurrent expansions). |
+| `FlowOptionsExpansionStyle` | `InOrderReflow` (Model A morphing card) or `RowPreservingDrawer` (Model C anchored tile + drawer panel). |
+| `FlowOptionsSectionStyle` | `None` (spacing only), `Divider` (animated hairline divider), or `Card` (rounded Material 3 section container). |
 | `FlowOptionsFlowLayout` | Custom Compose `Layout` that wraps compact items and places full-width items on their own row. |
 | `Modifier.flowOptionFullWidth` | Parent-data modifier marking a child inside `FlowOptionsFlowLayout` to span full width. |
 | `FlowOptionSectionHeader` | Default Material 3 section header with optional icon, subtitle, and trailing slot. |
-| `FlowOptionCard` | Morphing Material 3 expandable preference card with animated corners, border, chevron, and content visibility. |
+| `FlowOptionSectionDivider` | Default Material 3 hairline divider rendered between adjacent sections in `Divider` style. |
+| `FlowOptionSectionCard` | Default Material 3 rounded container card wrapping each section in `Card` style. |
+| `FlowOptionCard` | Morphing Material 3 expandable preference card for `InOrderReflow` with animated corners, border, chevron, and content visibility. |
+| `FlowOptionDrawerTriggerTile` / `FlowOptionDrawerPanel` | Anchored trigger tile and pointer-attached full-width detail panel for `RowPreservingDrawer`. |
 | `FlowOptionToggleTile` | Compact Material 3 inline boolean toggle tile. |
 | `FlowOptionActionTile` | Compact Material 3 clickable action tile with optional destructive styling. |
-| `FlowOptionsDefaults` | Default spacing values and spring `BoundsTransform`. |
+| `FlowOptionsDefaults` | Default spacing values, default section divider/card composables, and spring `BoundsTransform`. |
 
 ## Running the Sample & Tests
 
@@ -170,6 +209,9 @@ FlowOptionsFlowLayout(
 
 # Run library unit tests
 ./gradlew :flow-options:testDebugUnitTest
+
+# Run instrumented UI tests on a connected device or emulator
+./gradlew :app:connectedDebugAndroidTest
 ```
 
 ## License
