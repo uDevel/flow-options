@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -57,11 +58,19 @@ import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.collapse
+import androidx.compose.ui.semantics.expand
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
@@ -72,14 +81,27 @@ private val ExpandedCardShape = RoundedCornerShape(20.dp)
 private class LookaheadSizeNode(
     var preserveHeight: Boolean,
 ) : Modifier.Node(), ApproachLayoutModifierNode {
+    // Remember the last positive lookahead dimensions so exiting AnimatedVisibility content
+    // stays laid out cleanly instead of re-wrapping narrower while the card collapses.
+    private var lastPositiveWidth = 0
+    private var lastPositiveHeight = 0
+
+    override fun onDetach() {
+        lastPositiveWidth = 0
+        lastPositiveHeight = 0
+    }
+
     override fun isMeasurementApproachInProgress(lookaheadSize: IntSize): Boolean = false
 
     override fun ApproachMeasureScope.approachMeasure(
         measurable: Measurable,
         constraints: Constraints,
     ): MeasureResult {
-        val targetWidth = lookaheadSize.width
-        val targetHeight = lookaheadSize.height
+        if (lookaheadSize.width > 0) lastPositiveWidth = lookaheadSize.width
+        if (lookaheadSize.height > 0) lastPositiveHeight = lookaheadSize.height
+
+        val targetWidth = if (lookaheadSize.width > 0) lookaheadSize.width else lastPositiveWidth
+        val targetHeight = if (lookaheadSize.height > 0) lookaheadSize.height else lastPositiveHeight
         val overrideWidth = targetWidth > 0 && constraints.maxWidth < targetWidth
         val overrideHeight = preserveHeight &&
             targetHeight > 0 &&
@@ -127,6 +149,72 @@ private fun Modifier.measureAtLookaheadWidth(): Modifier =
 private fun Modifier.measureAtLookaheadSize(): Modifier =
     this then LookaheadSizeElement(preserveHeight = true)
 
+private class FillApproachMaxWidthNode : Modifier.Node(), ApproachLayoutModifierNode {
+    override fun isMeasurementApproachInProgress(lookaheadSize: IntSize): Boolean = false
+
+    override fun ApproachMeasureScope.approachMeasure(
+        measurable: Measurable,
+        constraints: Constraints,
+    ): MeasureResult {
+        val targetConstraints = if (constraints.hasBoundedWidth && constraints.minWidth < constraints.maxWidth) {
+            constraints.copy(minWidth = constraints.maxWidth)
+        } else {
+            constraints
+        }
+        val placeable = measurable.measure(targetConstraints)
+        return layout(placeable.width, placeable.height) {
+            placeable.placeRelative(0, 0)
+        }
+    }
+}
+
+private data object FillApproachMaxWidthElement : ModifierNodeElement<FillApproachMaxWidthNode>() {
+    override fun create(): FillApproachMaxWidthNode = FillApproachMaxWidthNode()
+    override fun update(node: FillApproachMaxWidthNode) = Unit
+    override fun InspectorInfo.inspectableProperties() {
+        name = "fillApproachMaxWidth"
+    }
+}
+
+private fun Modifier.fillApproachMaxWidth(): Modifier = this then FillApproachMaxWidthElement
+
+/**
+ * Spaces leading items by [spacing] and pins the trailing item (e.g., chevron) to the end edge
+ * when the row is stretched wider than its intrinsic content during collapse/expand animation.
+ */
+internal class EndAnchoredSpacedArrangement(
+    override val spacing: Dp,
+) : Arrangement.Horizontal {
+    override fun Density.arrange(
+        totalSize: Int,
+        sizes: IntArray,
+        layoutDirection: LayoutDirection,
+        outPositions: IntArray,
+    ) {
+        if (sizes.isEmpty()) return
+        val spacingPx = spacing.roundToPx()
+        val lastIndex = sizes.lastIndex
+        if (layoutDirection == LayoutDirection.Ltr) {
+            var cursor = 0
+            for (i in 0 until lastIndex) {
+                outPositions[i] = cursor
+                cursor += sizes[i] + spacingPx
+            }
+            outPositions[lastIndex] = totalSize - sizes[lastIndex]
+        } else {
+            var cursor = totalSize
+            for (i in 0 until lastIndex) {
+                cursor -= sizes[i]
+                outPositions[i] = cursor
+                cursor -= spacingPx
+            }
+            outPositions[lastIndex] = 0
+        }
+    }
+}
+
+private val CardHeaderArrangement = EndAnchoredSpacedArrangement(10.dp)
+
 object FlowOptionsDefaults {
     val SectionSpacing: Dp = 24.dp
     val HeaderSpacing: Dp = 10.dp
@@ -171,7 +259,11 @@ fun FlowOptionSectionHeader(
             )
             Spacer(modifier = Modifier.width(8.dp))
         }
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .semantics(mergeDescendants = true) { heading() },
+        ) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
@@ -244,6 +336,11 @@ fun FlowOptionCard(
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "FlowOptionChevronRotation",
     )
+    val iconHaloAlphaState = animateFloatAsState(
+        targetValue = if (isExpanded) 0.14f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "FlowOptionIconHaloAlpha",
+    )
     val borderWidthDp = if (isExpanded) 1.5.dp else 1.dp
     val clipShape = remember(cornerRadiusState) {
         computedStateOf {
@@ -260,6 +357,7 @@ fun FlowOptionCard(
     Column(
         modifier = modifier
             .then(if (isExpanded) Modifier.fillMaxWidth() else Modifier)
+            .semantics { isTraversalGroup = true }
             .graphicsLayer {
                 shadowElevation = if (isExpanded) 2.dp.toPx() else 0f
                 shape = clipShape.value
@@ -293,19 +391,36 @@ fun FlowOptionCard(
     ) {
         Row(
             modifier = Modifier
-                .then(if (isExpanded) Modifier.fillMaxWidth() else Modifier)
+                .then(if (isExpanded) Modifier.fillMaxWidth() else Modifier.fillApproachMaxWidth())
                 .graphicsLayer {
                     shape = clipShape.value
                     clip = true
                 }
+                .semantics {
+                    stateDescription = if (isExpanded) "Expanded" else "Collapsed"
+                    if (enabled) {
+                        if (isExpanded) {
+                            collapse {
+                                onToggle()
+                                true
+                            }
+                        } else {
+                            expand {
+                                onToggle()
+                                true
+                            }
+                        }
+                    }
+                }
                 .clickable(
                     enabled = enabled,
+                    onClickLabel = if (isExpanded) "Collapse" else "Expand",
                     role = Role.Button,
                     onClick = onToggle,
                 )
                 .padding(horizontal = horizontalPadding, vertical = verticalPadding),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = CardHeaderArrangement,
         ) {
             if (icon != null) {
                 val iconTint = accentColor ?: if (isExpanded) {
@@ -318,7 +433,7 @@ fun FlowOptionCard(
                         modifier = Modifier
                             .size(34.dp)
                             .drawBehind {
-                                drawCircle(color = iconTint.copy(alpha = 0.14f))
+                                drawCircle(color = iconTint.copy(alpha = iconHaloAlphaState.value))
                             },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -430,7 +545,7 @@ fun FlowOptionCard(
                 shrinkVertically(
                     animationSpec = spring(
                         dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMedium,
+                        stiffness = Spring.StiffnessMediumLow,
                     ),
                     shrinkTowards = Alignment.Top,
                 ),
@@ -535,8 +650,25 @@ fun FlowOptionDrawerTriggerTile(
                     )
                 }
             }
+            .semantics {
+                stateDescription = if (isExpanded) "Expanded" else "Collapsed"
+                if (enabled) {
+                    if (isExpanded) {
+                        collapse {
+                            onToggle()
+                            true
+                        }
+                    } else {
+                        expand {
+                            onToggle()
+                            true
+                        }
+                    }
+                }
+            }
             .clickable(
                 enabled = enabled,
+                onClickLabel = if (isExpanded) "Collapse" else "Expand",
                 role = Role.Button,
                 onClick = onToggle,
             )
@@ -640,6 +772,7 @@ fun FlowOptionDrawerPanel(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .semantics { isTraversalGroup = true }
             .drawWithCache {
                 val strokeWidthPx = 1.5.dp.toPx()
                 val stroke = Stroke(width = strokeWidthPx)
@@ -735,6 +868,7 @@ fun FlowOptionDrawerPanel(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
+                    modifier = Modifier.semantics { heading() },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Medium,
                     color = colorScheme.onSurface,
@@ -851,10 +985,11 @@ fun FlowOptionToggleTile(
                     )
                 }
             }
-            .clickable(
+            .toggleable(
+                value = checked,
                 enabled = enabled,
                 role = Role.Switch,
-                onClick = { onCheckedChange(!checked) },
+                onValueChange = onCheckedChange,
             )
             .padding(
                 horizontal = if (compact) 12.dp else 14.dp,
