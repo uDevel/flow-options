@@ -1268,6 +1268,92 @@ class FlowOptionsReflowTest {
         }
     }
 
+    @Test
+    @OptIn(ExperimentalTestApi::class)
+    fun expandingFlowOptionCardKeepsTitleSizeStableAndUnclippedByChevron() {
+        val state = FlowOptionsState(initialExpansionMode = FlowOptionsExpansionMode.Single)
+        val animationScale = object : MotionDurationScale {
+            override val scaleFactor = 1f
+        }
+
+        runComposeUiTest(ComposeUiTestConfig(effectContext = animationScale)) {
+            setContent {
+                MaterialTheme {
+                    FlowOptions(
+                        modifier = Modifier.width(360.dp),
+                        state = state,
+                        expansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
+                        autoBringIntoView = false,
+                        contentPadding = PaddingValues(16.dp),
+                        scrollable = false,
+                    ) {
+                        section(key = "network", title = "Network rules") {
+                            item(key = "proxy") {
+                                FlowOptionCard(
+                                    title = "Proxy",
+                                    valueSummary = "System",
+                                    subtitle = "Route outbound requests through a proxy",
+                                    icon = Icons.AutoMirrored.Rounded.AltRoute,
+                                    isExpanded = isExpanded,
+                                    onToggle = ::toggle,
+                                    modifier = Modifier.testTag("proxy_card"),
+                                ) {
+                                    Box(Modifier.fillMaxWidth().height(120.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            waitForIdle()
+            val collapsedCard = onNodeWithTag("proxy_card", useUnmergedTree = true)
+                .fetchSemanticsNode().unclippedBoundsInRoot()
+            val collapsedTitle = onNodeWithText("Proxy", useUnmergedTree = true)
+                .fetchSemanticsNode().unclippedBoundsInRoot()
+            val baselineTitleLeftOffset = collapsedTitle.left - collapsedCard.left
+
+            var firstFailure: String? = null
+            fun recordCheck(condition: Boolean, message: () -> String) {
+                if (!condition && firstFailure == null) {
+                    firstFailure = message()
+                }
+            }
+
+            mainClock.autoAdvance = false
+            runOnIdle { state.expand("proxy") }
+            for (frame in 1..30) {
+                mainClock.advanceTimeByFrame()
+                val cardBounds = onNodeWithTag("proxy_card", useUnmergedTree = true)
+                    .fetchSemanticsNode().unclippedBoundsInRoot()
+                val titleBounds = onNodeWithText("Proxy", useUnmergedTree = true)
+                    .fetchSemanticsNode().unclippedBoundsInRoot()
+                val chevronBounds = onNodeWithContentDescription("Collapse Proxy", useUnmergedTree = true)
+                    .fetchSemanticsNode().unclippedBoundsInRoot()
+
+                recordCheck(
+                    abs(titleBounds.height - collapsedTitle.height) <= 1f &&
+                        abs(titleBounds.width - collapsedTitle.width) <= 1f,
+                ) {
+                    "Frame $frame: title size changed during expand " +
+                        "(collapsed=${collapsedTitle.width}x${collapsedTitle.height}, " +
+                        "current=${titleBounds.width}x${titleBounds.height})"
+                }
+                val currentLeftOffset = titleBounds.left - cardBounds.left
+                recordCheck(abs(currentLeftOffset - baselineTitleLeftOffset) <= 1f) {
+                    "Frame $frame: title shifted horizontally inside card " +
+                        "(baseline=$baselineTitleLeftOffset, current=$currentLeftOffset)"
+                }
+                recordCheck(titleBounds.right <= chevronBounds.left + 0.5f) {
+                    "Frame $frame: title ($titleBounds) overlapped or was clipped by chevron ($chevronBounds)"
+                }
+            }
+            mainClock.autoAdvance = true
+            waitForIdle()
+            firstFailure?.let { throw AssertionError(it) }
+        }
+    }
+
     private fun SemanticsNode.unclippedBoundsInRoot(): Rect =
         Rect(positionInRoot, size.toSize())
 

@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -410,7 +409,7 @@ fun FlowOptionCard(
         }
     }
     val verticalPadding = if (compact && !isExpanded) 8.dp else 12.dp
-    val horizontalPadding = if (compact && !isExpanded) 12.dp else 14.dp
+    val horizontalPadding = if (compact) 12.dp else 14.dp
 
     Column(
         modifier = modifier
@@ -486,30 +485,25 @@ fun FlowOptionCard(
                 } else {
                     colorScheme.onSurfaceVariant
                 }
-                if (isExpanded) {
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .drawBehind {
-                                drawCircle(color = iconTint.copy(alpha = iconHaloAlphaState.value))
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = iconTint,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                } else {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = iconTint,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
+                // Keep the leading icon's layout width fixed across collapsed and expanded states
+                // so the title column never loses width or clips against the trailing chevron on
+                // early expansion frames; draw the expanded halo behind it without layout growth.
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .drawBehind {
+                            val haloAlpha = iconHaloAlphaState.value
+                            if (haloAlpha > 0f) {
+                                drawCircle(
+                                    color = iconTint.copy(alpha = haloAlpha),
+                                    radius = 14.dp.toPx(),
+                                )
+                            }
+                        },
+                )
             }
 
             Column(
@@ -528,16 +522,12 @@ fun FlowOptionCard(
                 ) {
                     Text(
                         text = title,
-                        modifier = if (!isExpanded && badge != null) {
+                        modifier = if (badge != null) {
                             Modifier.weight(1f, fill = false)
                         } else {
                             Modifier
                         },
-                        style = if (isExpanded) {
-                            MaterialTheme.typography.titleMedium
-                        } else {
-                            MaterialTheme.typography.labelLarge
-                        },
+                        style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Medium,
                         color = if (enabled) {
                             colorScheme.onSurface
@@ -547,7 +537,7 @@ fun FlowOptionCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (!isExpanded && badge != null) {
+                    if (badge != null) {
                         CompositionLocalProvider(LocalContentColor provides colorScheme.onSurface, content = badge)
                     }
                 }
@@ -571,10 +561,6 @@ fun FlowOptionCard(
                         overflow = if (isShowingSubtitle) TextOverflow.Clip else TextOverflow.Ellipsis,
                     )
                 }
-            }
-
-            if (isExpanded && badge != null) {
-                CompositionLocalProvider(LocalContentColor provides colorScheme.onSurface, content = badge)
             }
 
             Icon(
@@ -1007,6 +993,11 @@ fun FlowOptionToggleTile(
         },
         label = "FlowOptionToggleBorderColor",
     )
+    val checkProgressState = animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "FlowOptionToggleCheckProgress",
+    )
     val contentColor = if (checked) {
         colorScheme.onPrimaryContainer
     } else {
@@ -1089,24 +1080,49 @@ fun FlowOptionToggleTile(
             )
         }
 
-        if (checked) {
-            Box(
+        // Always reserve the 18.dp indicator slot so toggling checked state never steals width
+        // from the title or shifts sibling tiles horizontally in the flow row.
+        Box(
+            modifier = Modifier
+                .size(18.dp)
+                .drawWithCache {
+                    val strokePx = 1.5.dp.toPx()
+                    val ringStroke = Stroke(width = strokePx)
+                    val ringRadius = (size.minDimension - strokePx) / 2f
+                    val fillRadius = size.minDimension / 2f
+                    onDrawBehind {
+                        val progress = checkProgressState.value.coerceIn(0f, 1f)
+                        if (progress < 1f) {
+                            drawCircle(
+                                color = colorScheme.outlineVariant.copy(alpha = (1f - progress) * 0.85f),
+                                radius = ringRadius,
+                                style = ringStroke,
+                            )
+                        }
+                        if (progress > 0f) {
+                            drawCircle(
+                                color = colorScheme.primary.copy(alpha = progress),
+                                radius = fillRadius * (0.6f + 0.4f * progress),
+                            )
+                        }
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = FlowOptionIcons.Check,
+                contentDescription = null,
+                tint = colorScheme.onPrimary,
                 modifier = Modifier
-                    .size(18.dp)
-                    .drawBehind {
-                        drawCircle(color = colorScheme.primary)
+                    .size(12.dp)
+                    .graphicsLayer {
+                        val progress = checkProgressState.value.coerceIn(0f, 1f)
+                        alpha = progress
+                        val scale = 0.6f + 0.4f * progress
+                        scaleX = scale
+                        scaleY = scale
                     },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = FlowOptionIcons.Check,
-                    contentDescription = null,
-                    tint = colorScheme.onPrimary,
-                    modifier = Modifier.size(12.dp),
-                )
-            }
-        } else {
-            Spacer(modifier = Modifier.height(18.dp))
+            )
         }
     }
 }
