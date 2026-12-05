@@ -14,6 +14,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -37,6 +39,7 @@ class FlowOptionsReflowTest {
             initialExpandedKeys = setOf("accent"),
             initialExpansionMode = FlowOptionsExpansionMode.Single,
         )
+        val densityRef = AtomicReference<Density>()
         val themeTop = AtomicReference<Float>()
         val accentTop = AtomicReference<Float>()
         val accentLeft = AtomicReference<Float>()
@@ -48,6 +51,7 @@ class FlowOptionsReflowTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 activity.setContent {
+                    densityRef.set(LocalDensity.current)
                     FlowOptions(
                         modifier = Modifier.width(360.dp),
                         state = state,
@@ -99,10 +103,13 @@ class FlowOptionsReflowTest {
             }
 
             awaitCondition("Accent should start expanded on row 2 below Theme") {
+                val density = densityRef.get() ?: return@awaitCondition false
                 val tTop = themeTop.get() ?: return@awaitCondition false
                 val aTop = accentTop.get() ?: return@awaitCondition false
                 val aHeight = accentHeight.get() ?: return@awaitCondition false
-                aTop > tTop + 50f && aHeight > 200
+                val minRowOffsetPx = with(density) { 50.dp.toPx() }
+                val expandedHeightPx = with(density) { 240.dp.roundToPx() }
+                aTop > tTop + minRowOffsetPx && abs(aHeight - expandedHeightPx) <= 1
             }
 
             val initialThemeTop = checkNotNull(themeTop.get())
@@ -112,10 +119,13 @@ class FlowOptionsReflowTest {
             scenario.onActivity { state.collapse("accent") }
 
             awaitCondition("Accent should finish collapsing back onto row 1 beside Theme") {
+                val density = densityRef.get() ?: return@awaitCondition false
                 val aTop = accentTop.get() ?: return@awaitCondition false
                 val aLeft = accentLeft.get() ?: return@awaitCondition false
                 val aHeight = accentHeight.get() ?: return@awaitCondition false
-                abs(aTop - initialThemeTop) < 1f && aLeft > 50f && aHeight < 200
+                val minLeftPx = with(density) { 50.dp.toPx() }
+                val compactHeightPx = with(density) { 56.dp.roundToPx() }
+                abs(aTop - initialThemeTop) < 1f && aLeft > minLeftPx && abs(aHeight - compactHeightPx) <= 1
             }
             // Wait briefly after reaching target to ensure no trailing oscillation
             SystemClock.sleep(200)
@@ -134,6 +144,7 @@ class FlowOptionsReflowTest {
             initialExpandedKeys = setOf("accent"),
             initialExpansionMode = FlowOptionsExpansionMode.Single,
         )
+        val densityRef = AtomicReference<Density>()
         val themeTop = AtomicReference<Float>()
         val accentTop = AtomicReference<Float>()
         val textScaleTop = AtomicReference<Float>()
@@ -144,6 +155,7 @@ class FlowOptionsReflowTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 activity.setContent {
+                    densityRef.set(LocalDensity.current)
                     FlowOptions(
                         modifier = Modifier.width(360.dp),
                         state = state,
@@ -196,9 +208,10 @@ class FlowOptionsReflowTest {
             }
 
             awaitCondition("Accent should start expanded below Theme") {
+                val density = densityRef.get() ?: return@awaitCondition false
                 val tTop = themeTop.get() ?: return@awaitCondition false
                 val aTop = accentTop.get() ?: return@awaitCondition false
-                aTop > tTop + 50f
+                aTop > tTop + with(density) { 50.dp.toPx() }
             }
 
             val initialThemeTop = checkNotNull(themeTop.get())
@@ -208,9 +221,10 @@ class FlowOptionsReflowTest {
             scenario.onActivity { state.expand("text_scale") }
 
             awaitCondition("Accent should return to row 1 while TextScale expands on row 2") {
+                val density = densityRef.get() ?: return@awaitCondition false
                 val aTop = accentTop.get() ?: return@awaitCondition false
                 val tsTop = textScaleTop.get() ?: return@awaitCondition false
-                abs(aTop - initialThemeTop) < 1f && tsTop > initialThemeTop + 50f
+                abs(aTop - initialThemeTop) < 1f && tsTop > initialThemeTop + with(density) { 50.dp.toPx() }
             }
             SystemClock.sleep(200)
 
@@ -228,6 +242,7 @@ class FlowOptionsReflowTest {
             initialExpandedKeys = setOf("accent"),
             initialExpansionMode = FlowOptionsExpansionMode.Single,
         )
+        val densityRef = AtomicReference<Density>()
         val themeTop = AtomicReference<Float>()
         val accentTop = AtomicReference<Float>()
         val accentLeft = AtomicReference<Float>()
@@ -241,6 +256,7 @@ class FlowOptionsReflowTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 activity.setContent {
+                    densityRef.set(LocalDensity.current)
                     MaterialTheme {
                         FlowOptions(
                             modifier = Modifier.width(390.dp),
@@ -335,10 +351,13 @@ class FlowOptionsReflowTest {
             }
 
             awaitCondition("Accent card should start expanded below Theme card") {
+                val density = densityRef.get() ?: return@awaitCondition false
                 val tTop = themeTop.get() ?: return@awaitCondition false
                 val aTop = accentTop.get() ?: return@awaitCondition false
                 val sTop = nextSectionTop.get() ?: return@awaitCondition false
-                aTop > tTop + 40f && sTop > aTop + 150f
+                val minRowOffsetPx = with(density) { 40.dp.toPx() }
+                val minExpandedSpanPx = with(density) { 150.dp.toPx() }
+                aTop > tTop + minRowOffsetPx && sTop > aTop + minExpandedSpanPx
             }
 
             val initialThemeTop = checkNotNull(themeTop.get())
@@ -350,10 +369,15 @@ class FlowOptionsReflowTest {
             scenario.onActivity { state.collapse("accent") }
 
             awaitCondition("Accent card should finish collapsing beside Theme card") {
+                val density = densityRef.get() ?: return@awaitCondition false
                 val aTop = accentTop.get() ?: return@awaitCondition false
                 val aLeft = accentLeft.get() ?: return@awaitCondition false
                 val sTop = nextSectionTop.get() ?: return@awaitCondition false
-                abs(aTop - initialThemeTop) < 1f && aLeft > 50f && sTop < initialNextSectionTop - 150f
+                val minLeftPx = with(density) { 50.dp.toPx() }
+                val minCollapseDeltaPx = with(density) { 150.dp.toPx() }
+                abs(aTop - initialThemeTop) < 1f &&
+                    aLeft > minLeftPx &&
+                    sTop < initialNextSectionTop - minCollapseDeltaPx
             }
             SystemClock.sleep(200)
 
