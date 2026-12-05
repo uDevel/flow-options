@@ -1,13 +1,21 @@
 package com.udevel.flow.options
 
 import android.os.SystemClock
+import android.view.Choreographer
+import android.view.View
+import android.view.ViewGroup
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.AltRoute
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
@@ -15,6 +23,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsOwner
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
@@ -24,6 +35,7 @@ import com.udevel.flow.options.lib.FlowOptions
 import com.udevel.flow.options.lib.FlowOptionsExpansionMode
 import com.udevel.flow.options.lib.FlowOptionsExpansionStyle
 import com.udevel.flow.options.lib.FlowOptionsState
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import org.junit.Assert.assertTrue
@@ -390,6 +402,141 @@ class FlowOptionsReflowTest {
             assertTrue(
                 "Notifications header bounced downward by ${downwardBounce}px while Accent collapsed (expected < 1px)",
                 downwardBounce < 1f,
+            )
+        }
+    }
+
+    @Test
+    fun expandingFlowOptionCardRevealsExpandedItemsDuringOpeningWithoutExtraWrapping() {
+        val state = FlowOptionsState(initialExpansionMode = FlowOptionsExpansionMode.Single)
+        val subtitleText = "Route outbound requests through a proxy"
+        val maxSubtitleHeight = AtomicInteger(0)
+        val settledSubtitleHeight = AtomicInteger(0)
+        val cardWidthPx = AtomicInteger(0)
+        val seenDirectWhileMidOpening = AtomicReference(false)
+        val remainingFrames = AtomicInteger(35)
+
+        fun findComposeView(v: View): View? {
+            if (v.javaClass.name.contains("AndroidComposeView")) return v
+            if (v is ViewGroup) {
+                for (i in 0 until v.childCount) {
+                    findComposeView(v.getChildAt(i))?.let { return it }
+                }
+            }
+            return null
+        }
+
+        fun findSemanticsNode(activity: MainActivity, targetText: String): SemanticsNode? {
+            val cv = findComposeView(activity.window.decorView) ?: return null
+            val owner = cv.javaClass.getMethod("getSemanticsOwner").invoke(cv) as SemanticsOwner
+            fun find(node: SemanticsNode): SemanticsNode? {
+                val text = node.config
+                    .getOrElseNullable(SemanticsProperties.Text) { null }
+                    ?.joinToString(" ") { it.text }
+                if (text == targetText) return node
+                for (child in node.children) {
+                    find(child)?.let { return it }
+                }
+                return null
+            }
+            return find(owner.unmergedRootSemanticsNode)
+        }
+
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    MaterialTheme {
+                        FlowOptions(
+                            modifier = Modifier.width(390.dp),
+                            state = state,
+                            expansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
+                            autoBringIntoView = false,
+                            contentPadding = PaddingValues(16.dp),
+                            scrollable = false,
+                        ) {
+                            section(key = "network", title = "Network rules") {
+                                item(key = "proxy") {
+                                    FlowOptionCard(
+                                        title = "Proxy",
+                                        valueSummary = "System",
+                                        subtitle = subtitleText,
+                                        icon = Icons.AutoMirrored.Rounded.AltRoute,
+                                        isExpanded = isExpanded,
+                                        onToggle = ::toggle,
+                                        modifier = Modifier.onGloballyPositioned { coords ->
+                                            cardWidthPx.set(coords.size.width)
+                                        },
+                                    ) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            listOf("Direct", "System", "Manual").forEach { label ->
+                                                FilterChip(
+                                                    selected = label == "System",
+                                                    onClick = {},
+                                                    label = { Text(label) },
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            awaitCondition("Collapsed Proxy card should be laid out") {
+                cardWidthPx.get() > 0
+            }
+            val collapsedWidth = cardWidthPx.get()
+            SystemClock.sleep(200)
+
+            scenario.onActivity { activity ->
+                state.expand("proxy")
+                val choreographer = Choreographer.getInstance()
+                choreographer.postFrameCallback(
+                    object : Choreographer.FrameCallback {
+                        override fun doFrame(frameTimeNanos: Long) {
+                            findSemanticsNode(activity, subtitleText)?.let { node ->
+                                maxSubtitleHeight.updateAndGet { prev -> maxOf(prev, node.size.height) }
+                            }
+                            val directNode = findSemanticsNode(activity, "Direct")
+                            val currentWidth = cardWidthPx.get()
+                            if (directNode != null &&
+                                directNode.boundsInRoot.height > 10f &&
+                                currentWidth > collapsedWidth &&
+                                currentWidth < (collapsedWidth * 2.5f)
+                            ) {
+                                seenDirectWhileMidOpening.set(true)
+                            }
+                            if (remainingFrames.decrementAndGet() > 0) {
+                                choreographer.postFrameCallback(this)
+                            }
+                        }
+                    },
+                )
+            }
+
+            awaitCondition("Expansion animation frames should finish") {
+                remainingFrames.get() <= 0
+            }
+            SystemClock.sleep(200)
+            scenario.onActivity { activity ->
+                settledSubtitleHeight.set(findSemanticsNode(activity, subtitleText)?.size?.height ?: 0)
+            }
+
+            val settled = settledSubtitleHeight.get()
+            val peak = maxSubtitleHeight.get()
+            assertTrue("Settled subtitle height should be positive, was $settled", settled > 0)
+            assertTrue(
+                "Subtitle temporarily wrapped taller during expansion (peak=${peak}px, settled=${settled}px)",
+                peak <= settled + 1,
+            )
+            assertTrue(
+                "Expanded content ('Direct') should be revealed during opening, not only after fully open",
+                seenDirectWhileMidOpening.get(),
             )
         }
     }

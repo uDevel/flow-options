@@ -122,4 +122,69 @@ class FlowOptionsStateTest {
         assertEquals(FlowOptionsExpansionMode.Single, restored!!.expansionMode)
         assertFalse(restored.hasExpandedItems)
     }
+
+    @Test
+    fun collapsingParentKey_collapsesRegisteredChildrenRecursively() {
+        val grandparent = FlowOptionsState(
+            initialExpandedKeys = setOf("gp", "gp_sibling"),
+            initialExpansionMode = FlowOptionsExpansionMode.Multiple,
+        )
+        val parent = FlowOptionsState(initialExpandedKeys = setOf("p"))
+        val child = FlowOptionsState(initialExpandedKeys = setOf("c"))
+
+        grandparent.registerChildState("gp", parent)
+        parent.registerChildState("p", child)
+
+        // Collapsing an unrelated sibling key leaves registered children untouched.
+        grandparent.collapse("gp_sibling")
+        assertTrue(parent.isExpanded("p"))
+        assertTrue(child.isExpanded("c"))
+
+        // Collapsing the parent key cascades recursively to descendants.
+        grandparent.collapse("gp")
+        assertFalse(parent.hasExpandedItems)
+        assertFalse(child.hasExpandedItems)
+
+        // Single-mode sibling expansion collapses the previously expanded parent's children.
+        grandparent.expansionMode = FlowOptionsExpansionMode.Single
+        grandparent.expand("gp")
+        parent.expand("p")
+        child.expand("c")
+        grandparent.expand("gp_other")
+        assertFalse(parent.hasExpandedItems)
+        assertFalse(child.hasExpandedItems)
+
+        // Switching from Multiple to Single collapses children of evicted parent keys.
+        grandparent.expansionMode = FlowOptionsExpansionMode.Multiple
+        grandparent.expand("gp")
+        parent.expand("p")
+        grandparent.expand("gp_keep")
+        grandparent.expansionMode = FlowOptionsExpansionMode.Single
+        assertEquals(setOf<Any>("gp_keep"), grandparent.expandedKeys)
+        assertFalse(parent.hasExpandedItems)
+
+        // Unregistering detaches the child so subsequent parent collapses do not touch it.
+        grandparent.expand("gp")
+        parent.expand("p")
+        grandparent.unregisterChildState("gp", parent)
+        grandparent.collapseAll()
+        assertTrue(parent.isExpanded("p"))
+    }
+
+    @Test
+    fun discardedSnapshot_revertsCascadedChildCollapse() {
+        val parent = FlowOptionsState(initialExpandedKeys = setOf("outer"))
+        val child = FlowOptionsState(initialExpandedKeys = setOf("inner"))
+        parent.registerChildState("outer", child)
+
+        val snapshot = Snapshot.takeMutableSnapshot()
+        try {
+            snapshot.enter { parent.collapse("outer") }
+        } finally {
+            snapshot.dispose()
+        }
+
+        assertTrue(parent.isExpanded("outer"))
+        assertTrue(child.isExpanded("inner"))
+    }
 }

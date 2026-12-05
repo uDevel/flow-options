@@ -56,7 +56,7 @@ class FlowOptionsState(
             _expansionMode = value
             val currentKeys = _expandedKeys
             if (value == FlowOptionsExpansionMode.Single && currentKeys.size > 1) {
-                _expandedKeys = setOf(currentKeys.last())
+                updateExpandedKeys(setOf(currentKeys.last()))
             }
         }
 
@@ -68,6 +68,8 @@ class FlowOptionsState(
         }
     )
 
+    private val childStatesByParentKey = mutableMapOf<Any, MutableList<FlowOptionsState>>()
+
     val expandedKeys: Set<Any>
         get() = _expandedKeys
 
@@ -78,7 +80,7 @@ class FlowOptionsState(
     fun toggle(key: Any) {
         val currentKeys = _expandedKeys
         if (key in currentKeys) {
-            _expandedKeys = currentKeys - key
+            updateExpandedKeys(currentKeys - key)
         } else {
             expand(key)
         }
@@ -89,12 +91,12 @@ class FlowOptionsState(
         when (_expansionMode) {
             FlowOptionsExpansionMode.Single -> {
                 if (currentKeys.size == 1 && key in currentKeys) return
-                _expandedKeys = setOf(key)
+                updateExpandedKeys(setOf(key))
             }
 
             FlowOptionsExpansionMode.Multiple -> {
                 if (key in currentKeys) return
-                _expandedKeys = currentKeys + key
+                updateExpandedKeys(currentKeys + key)
             }
         }
     }
@@ -102,13 +104,47 @@ class FlowOptionsState(
     fun collapse(key: Any) {
         val currentKeys = _expandedKeys
         if (key in currentKeys) {
-            _expandedKeys = currentKeys - key
+            updateExpandedKeys(currentKeys - key)
         }
     }
 
     fun collapseAll() {
         if (_expandedKeys.isNotEmpty()) {
-            _expandedKeys = emptySet()
+            updateExpandedKeys(emptySet())
+        }
+    }
+
+    internal fun registerChildState(parentKey: Any, childState: FlowOptionsState) {
+        if (childState === this) return
+        childStatesByParentKey.getOrPut(parentKey) { mutableListOf() }.add(childState)
+    }
+
+    internal fun unregisterChildState(parentKey: Any, childState: FlowOptionsState) {
+        val children = childStatesByParentKey[parentKey] ?: return
+        children.remove(childState)
+        if (children.isEmpty()) {
+            childStatesByParentKey.remove(parentKey)
+        }
+    }
+
+    private fun updateExpandedKeys(newKeys: Set<Any>) {
+        val previousKeys = _expandedKeys
+        if (previousKeys == newKeys) return
+        _expandedKeys = newKeys
+        if (childStatesByParentKey.isEmpty()) return
+        previousKeys.forEach { key ->
+            if (key !in newKeys) {
+                collapseChildren(key)
+            }
+        }
+    }
+
+    private fun collapseChildren(parentKey: Any) {
+        val children = childStatesByParentKey[parentKey] ?: return
+        when (children.size) {
+            0 -> return
+            1 -> children[0].collapseAll()
+            else -> children.toList().forEach { it.collapseAll() }
         }
     }
 
