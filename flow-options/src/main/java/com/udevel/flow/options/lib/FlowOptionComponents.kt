@@ -671,7 +671,9 @@ fun FlowOptionDrawerPanel(
 
             IconButton(
                 onClick = onCollapse,
-                modifier = Modifier.size(36.dp),
+                modifier = Modifier
+                    .align(Alignment.Top)
+                    .size(36.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
