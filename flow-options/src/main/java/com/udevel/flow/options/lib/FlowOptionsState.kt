@@ -137,7 +137,12 @@ class FlowOptionsState(
         val link = childLinks[childState]?.firstOrNull { it.key == parentKey } ?: return
         // Hoisted state can survive disposal when an item goes offscreen. Keep its weak link
         // so a collapse still reaches it, and discard the link if the state gains a new owner.
-        link.compositionCount--
+        if (link.compositionCount > 0) {
+            link.compositionCount--
+        }
+        if (link.compositionCount == 0 && childState.parentLinks.any { it.compositionCount > 0 }) {
+            childState.removeInactiveParentLinks()
+        }
     }
 
     internal fun removeInactiveParentLinks(
@@ -167,9 +172,10 @@ class FlowOptionsState(
         if (childLinks.isEmpty()) return
         val collapsedKeys = previousKeys - newKeys
         if (collapsedKeys.isEmpty()) return
-        childLinks.forEach { (child, links) ->
-            if (links.any { it.key in collapsedKeys }) child.collapseAll()
+        val childrenToCollapse = childLinks.entries.mapNotNull { (child, links) ->
+            if (links.any { it.key in collapsedKeys }) child else null
         }
+        childrenToCollapse.forEach { it.collapseAll() }
     }
 
     companion object {

@@ -195,4 +195,59 @@ class FlowOptionsStateTest {
         parent.collapse("outer")
         assertFalse(child.hasExpandedItems)
     }
+
+    @Test
+    fun overlappingOwnerTransfer_retiresPreviousOwnerOnUnregister() {
+        val previousOwner = FlowOptionsState(initialExpandedKeys = setOf("old"))
+        val newOwner = FlowOptionsState(initialExpandedKeys = setOf("new"))
+        val child = FlowOptionsState(initialExpandedKeys = setOf("inner"))
+
+        previousOwner.registerChildState("old", child)
+        // New owner registers before previous owner disposes (e.g. during an animated transition).
+        newOwner.registerChildState("new", child)
+        previousOwner.unregisterChildState("old", child)
+
+        previousOwner.collapse("old")
+        assertTrue(child.isExpanded("inner"))
+
+        newOwner.collapse("new")
+        assertFalse(child.hasExpandedItems)
+    }
+
+    @Test
+    fun unbalancedUnregister_doesNotPreventSubsequentRegistration() {
+        val parent = FlowOptionsState(initialExpandedKeys = setOf("outer"))
+        val otherParent = FlowOptionsState(initialExpandedKeys = setOf("other"))
+        val child = FlowOptionsState(initialExpandedKeys = setOf("inner"))
+
+        parent.registerChildState("outer", child)
+        parent.unregisterChildState("outer", child)
+        // Extra unregister should not drive compositionCount below zero.
+        parent.unregisterChildState("outer", child)
+        parent.registerChildState("outer", child)
+
+        // With parent active again, registering under another parent should not drop parent's link.
+        otherParent.registerChildState("other", child)
+        otherParent.unregisterChildState("other", child)
+
+        parent.collapse("outer")
+        assertFalse(child.hasExpandedItems)
+    }
+
+    @Test
+    fun cyclicRegistration_collapsesWithoutConcurrentModification() {
+        val stateA = FlowOptionsState(
+            initialExpandedKeys = setOf("a1", "a2"),
+            initialExpansionMode = FlowOptionsExpansionMode.Multiple,
+        )
+        val stateB = FlowOptionsState(initialExpandedKeys = setOf("b1"))
+
+        stateA.registerChildState("a1", stateB)
+        stateB.registerChildState("b1", stateA)
+
+        stateA.collapse("a1")
+
+        assertFalse(stateA.hasExpandedItems)
+        assertFalse(stateB.hasExpandedItems)
+    }
 }

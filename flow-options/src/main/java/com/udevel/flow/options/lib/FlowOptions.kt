@@ -475,7 +475,7 @@ fun FlowOptions(
 ) {
     val parentOption = LocalParentFlowOption.current
     DisposableEffect(parentOption, state) {
-        if (parentOption == null) {
+        if (parentOption == null || parentOption.state === state) {
             state.removeInactiveParentLinks()
             onDispose { }
         } else {
