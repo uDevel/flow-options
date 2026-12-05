@@ -1,25 +1,56 @@
 package com.udevel.flow.options.lib
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.animateBounds
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.MutatePriority
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.computedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.LookaheadScope
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.requireLayoutCoordinates
+import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.fastForEach
+import androidx.compose.ui.zIndex
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.delay
 
 /**
  * Scope passed to an item inside a [FlowOptions] section so it can inspect or mutate its own
@@ -37,8 +68,9 @@ private class FlowOptionItemScopeImpl(
     private val itemKey: Any,
     private val state: FlowOptionsState,
 ) : FlowOptionItemScope {
-    override val isExpanded: Boolean
-        get() = state.isExpanded(itemKey)
+    override val isExpanded: Boolean by computedStateOf {
+        state.isExpanded(itemKey)
+    }
 
     override fun toggle() = state.toggle(itemKey)
     override fun expand() = state.expand(itemKey)
@@ -48,7 +80,9 @@ private class FlowOptionItemScopeImpl(
 internal data class FlowOptionItemDefinition(
     val key: Any,
     val forceFullWidth: Boolean,
-    val content: @Composable FlowOptionItemScope.() -> Unit,
+    val reflowContent: @Composable FlowOptionItemScope.() -> Unit,
+    val drawerTileContent: @Composable FlowOptionItemScope.() -> Unit,
+    val drawerPanelContent: (@Composable FlowOptionItemScope.(anchorCenterXProvider: () -> Float?) -> Unit)? = null,
 )
 
 internal data class FlowOptionSectionDefinition(
@@ -66,18 +100,24 @@ annotation class FlowOptionsDsl
 @FlowOptionsDsl
 interface FlowOptionSectionScope {
     /**
-     * Adds a custom flow item. When [FlowOptionItemScope.isExpanded] is true (or [fullWidth] is
-     * true), the item automatically spans the full width of the container and grows in height to
-     * fit its content.
+     * Adds a custom flow item.
+     *
+     * In [FlowOptionsExpansionStyle.InOrderReflow], [content] is rendered directly and expands to
+     * full width whenever [FlowOptionItemScope.isExpanded] or [fullWidth] is true.
+     *
+     * In [FlowOptionsExpansionStyle.RowPreservingDrawer], [content] stays anchored in its row, and
+     * if [drawerContent] is provided it opens as a full-width panel beneath that row when expanded.
      */
     fun item(
         key: Any,
         fullWidth: Boolean = false,
+        drawerContent: (@Composable FlowOptionItemScope.(anchorCenterXProvider: () -> Float?) -> Unit)? = null,
         content: @Composable FlowOptionItemScope.() -> Unit,
     )
 
     /**
-     * Convenience Material 3 expandable option card.
+     * Convenience Material 3 expandable option that automatically adapts to both
+     * [FlowOptionsExpansionStyle.InOrderReflow] and [FlowOptionsExpansionStyle.RowPreservingDrawer].
      */
     fun expandableOption(
         key: Any,
@@ -91,21 +131,18 @@ interface FlowOptionSectionScope {
         badge: (@Composable () -> Unit)? = null,
         expandedContent: @Composable FlowOptionItemScope.() -> Unit,
     ) {
-        item(key = key) {
-            FlowOptionCard(
-                title = title,
-                isExpanded = isExpanded,
-                onToggle = ::toggle,
-                valueSummary = valueSummary,
-                subtitle = subtitle,
-                icon = icon,
-                compact = compact,
-                enabled = enabled,
-                accentColor = accentColor,
-                badge = badge,
-                expandedContent = { expandedContent() },
-            )
-        }
+        addExpandableOption(
+            key = key,
+            title = title,
+            valueSummary = valueSummary,
+            subtitle = subtitle,
+            icon = icon,
+            compact = compact,
+            enabled = enabled,
+            accentColor = accentColor,
+            badge = badge,
+            expandedContent = expandedContent,
+        )
     }
 
     /**
@@ -159,6 +196,82 @@ interface FlowOptionSectionScope {
     }
 }
 
+private fun FlowOptionSectionScope.addExpandableOption(
+    key: Any,
+    title: String,
+    valueSummary: String?,
+    subtitle: String?,
+    icon: ImageVector?,
+    compact: Boolean,
+    enabled: Boolean,
+    accentColor: Color?,
+    badge: (@Composable () -> Unit)?,
+    expandedContent: @Composable FlowOptionItemScope.() -> Unit,
+) {
+    if (this is FlowOptionSectionScopeImpl) {
+        items += FlowOptionItemDefinition(
+            key = key,
+            forceFullWidth = false,
+            reflowContent = {
+                FlowOptionCard(
+                    title = title,
+                    isExpanded = isExpanded,
+                    onToggle = ::toggle,
+                    valueSummary = valueSummary,
+                    subtitle = subtitle,
+                    icon = icon,
+                    compact = compact,
+                    enabled = enabled,
+                    accentColor = accentColor,
+                    badge = badge,
+                    expandedContent = { expandedContent() },
+                )
+            },
+            drawerTileContent = {
+                FlowOptionDrawerTriggerTile(
+                    title = title,
+                    isExpanded = isExpanded,
+                    onToggle = ::toggle,
+                    valueSummary = valueSummary,
+                    icon = icon,
+                    compact = compact,
+                    enabled = enabled,
+                    accentColor = accentColor,
+                    badge = badge,
+                )
+            },
+            drawerPanelContent = { anchorCenterXProvider ->
+                FlowOptionDrawerPanel(
+                    title = title,
+                    onCollapse = ::collapse,
+                    anchorCenterXProvider = anchorCenterXProvider,
+                    subtitle = subtitle,
+                    icon = icon,
+                    accentColor = accentColor,
+                    badge = badge,
+                    content = { expandedContent() },
+                )
+            },
+        )
+    } else {
+        item(key = key) {
+            FlowOptionCard(
+                title = title,
+                isExpanded = isExpanded,
+                onToggle = ::toggle,
+                valueSummary = valueSummary,
+                subtitle = subtitle,
+                icon = icon,
+                compact = compact,
+                enabled = enabled,
+                accentColor = accentColor,
+                badge = badge,
+                expandedContent = { expandedContent() },
+            )
+        }
+    }
+}
+
 /**
  * DSL scope for declaring sections inside [FlowOptions].
  */
@@ -199,12 +312,15 @@ private class FlowOptionSectionScopeImpl : FlowOptionSectionScope {
     override fun item(
         key: Any,
         fullWidth: Boolean,
+        drawerContent: (@Composable FlowOptionItemScope.(anchorCenterXProvider: () -> Float?) -> Unit)?,
         content: @Composable FlowOptionItemScope.() -> Unit,
     ) {
         items += FlowOptionItemDefinition(
             key = key,
             forceFullWidth = fullWidth,
-            content = content,
+            reflowContent = content,
+            drawerTileContent = content,
+            drawerPanelContent = drawerContent,
         )
     }
 }
@@ -226,27 +342,98 @@ private class FlowOptionsScopeImpl : FlowOptionsScope {
     }
 }
 
+// ── On-demand LayoutCoordinates lookup via Modifier.Node (zero onGloballyPositioned callbacks) ───────
+
+@Stable
+private class OnDemandCoordinatesRef {
+    var node: OnDemandCoordinatesNode? = null
+
+    fun currentCoordinates(): LayoutCoordinates? {
+        val attachedNode = node ?: return null
+        if (!attachedNode.isAttached) return null
+        return attachedNode.requireLayoutCoordinates().takeIf { it.isAttached }
+    }
+
+    fun currentSize(): IntSize = currentCoordinates()?.size ?: IntSize.Zero
+}
+
+private class OnDemandCoordinatesNode(
+    var ref: OnDemandCoordinatesRef,
+) : Modifier.Node() {
+    override fun onAttach() {
+        ref.node = this
+    }
+
+    override fun onDetach() {
+        if (ref.node === this) {
+            ref.node = null
+        }
+    }
+}
+
+private data class OnDemandCoordinatesElement(
+    val ref: OnDemandCoordinatesRef,
+) : ModifierNodeElement<OnDemandCoordinatesNode>() {
+    override fun create(): OnDemandCoordinatesNode = OnDemandCoordinatesNode(ref)
+
+    override fun update(node: OnDemandCoordinatesNode) {
+        if (node.ref !== ref) {
+            if (node.ref.node === node) {
+                node.ref.node = null
+            }
+            node.ref = ref
+            if (node.isAttached) {
+                ref.node = node
+            }
+        }
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "onDemandCoordinates"
+    }
+}
+
+private fun Modifier.trackCoordinatesOnDemand(ref: OnDemandCoordinatesRef): Modifier =
+    this then OnDemandCoordinatesElement(ref)
+
 /**
  * A preferences / options container organized into sections with headers, where option items are
  * laid out in a wrapping flow and expand smoothly to full width (with dynamic height) when tapped.
+ *
+ * Supports both [FlowOptionsExpansionStyle.InOrderReflow] (Model A) and
+ * [FlowOptionsExpansionStyle.RowPreservingDrawer] (Model C), with continuous frame-synced
+ * auto bring-into-view when an item expands near the edge of the viewport.
  */
 @Composable
 fun FlowOptions(
     modifier: Modifier = Modifier,
     state: FlowOptionsState = rememberFlowOptionsState(),
+    expansionStyle: FlowOptionsExpansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
+    autoBringIntoView: Boolean = true,
+    bringIntoViewPadding: Dp = FlowOptionsDefaults.BringIntoViewPadding,
     contentPadding: PaddingValues = PaddingValues(16.dp),
     sectionSpacing: Dp = FlowOptionsDefaults.SectionSpacing,
     headerSpacing: Dp = FlowOptionsDefaults.HeaderSpacing,
     itemHorizontalSpacing: Dp = FlowOptionsDefaults.ItemHorizontalSpacing,
     itemVerticalSpacing: Dp = FlowOptionsDefaults.ItemVerticalSpacing,
+    drawerTopSpacing: Dp = FlowOptionsDefaults.DrawerTopSpacing,
     itemVerticalAlignment: Alignment.Vertical = Alignment.CenterVertically,
     boundsTransform: BoundsTransform = FlowOptionsDefaults.BoundsTransform,
     scrollable: Boolean = true,
     content: FlowOptionsScope.() -> Unit,
 ) {
     val sections = FlowOptionsScopeImpl().apply(content).sections
-    val scrollModifier = if (scrollable) {
-        Modifier.verticalScroll(rememberScrollState())
+    val density = LocalDensity.current
+    val bringIntoViewPaddingPx = with(density) { bringIntoViewPadding.toPx() }
+    val drawerTopSpacingPx = with(density) { drawerTopSpacing.toPx() }
+
+    val internalScrollState = if (scrollable) rememberScrollState() else null
+    val viewportRef = remember { OnDemandCoordinatesRef() }
+
+    val scrollModifier = if (internalScrollState != null) {
+        Modifier
+            .trackCoordinatesOnDemand(viewportRef)
+            .verticalScroll(internalScrollState)
     } else {
         Modifier
     }
@@ -263,7 +450,7 @@ fun FlowOptions(
                     .padding(contentPadding),
                 verticalArrangement = Arrangement.spacedBy(sectionSpacing),
             ) {
-                sections.forEach { section ->
+                sections.fastForEach { section ->
                     key(section.key) {
                         Column(
                             modifier = Modifier.fillMaxWidth(),
@@ -282,32 +469,75 @@ fun FlowOptions(
                                 }
                             }
 
-                            FlowOptionsFlowLayout(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalSpacing = itemHorizontalSpacing,
-                                verticalSpacing = itemVerticalSpacing,
-                                verticalAlignment = itemVerticalAlignment,
-                            ) {
-                                section.items.forEach { item ->
-                                    key(item.key) {
-                                        val isExpanded = state.isExpanded(item.key)
-                                        val isFullWidth = item.forceFullWidth || isExpanded
-                                        val itemScope = FlowOptionItemScopeImpl(
-                                            itemKey = item.key,
-                                            state = state,
-                                        )
-
-                                        Box(
-                                            modifier = Modifier
-                                                .flowOptionFullWidth(isFullWidth)
-                                                .animateBounds(
+                            when (expansionStyle) {
+                                FlowOptionsExpansionStyle.InOrderReflow -> {
+                                    FlowOptionsFlowLayout(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalSpacing = itemHorizontalSpacing,
+                                        verticalSpacing = itemVerticalSpacing,
+                                        verticalAlignment = itemVerticalAlignment,
+                                    ) {
+                                        section.items.fastForEach { item ->
+                                            key(item.key) {
+                                                FlowOptionReflowItem(
+                                                    item = item,
+                                                    state = state,
                                                     lookaheadScope = this@LookaheadScope,
                                                     boundsTransform = boundsTransform,
-                                                ),
-                                        ) {
-                                            item.content.invoke(itemScope)
+                                                    autoBringIntoView = autoBringIntoView,
+                                                    scrollState = internalScrollState,
+                                                    viewportRef = viewportRef,
+                                                    bringIntoViewPaddingPx = bringIntoViewPaddingPx,
+                                                )
+                                            }
                                         }
                                     }
+                                }
+
+                                FlowOptionsExpansionStyle.RowPreservingDrawer -> {
+                                    val anchorRegistry = remember(section.key) {
+                                        FlowDrawerAnchorRegistry()
+                                    }
+                                    FlowOptionsDrawerLayout(
+                                        anchorRegistry = anchorRegistry,
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalSpacing = itemHorizontalSpacing,
+                                        verticalSpacing = itemVerticalSpacing,
+                                        drawerTopSpacing = drawerTopSpacing,
+                                        verticalAlignment = itemVerticalAlignment,
+                                        tilesContent = {
+                                            section.items.fastForEach { item ->
+                                                key(item.key) {
+                                                    FlowOptionDrawerTileItem(
+                                                        item = item,
+                                                        state = state,
+                                                        lookaheadScope = this@LookaheadScope,
+                                                        boundsTransform = boundsTransform,
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        drawersContent = {
+                                            section.items.fastForEach { item ->
+                                                val panelContent = item.drawerPanelContent
+                                                if (panelContent != null) {
+                                                    key("drawer_${item.key}") {
+                                                        FlowOptionDrawerPanelItem(
+                                                            itemKey = item.key,
+                                                            panelContent = panelContent,
+                                                            state = state,
+                                                            anchorRegistry = anchorRegistry,
+                                                            autoBringIntoView = autoBringIntoView,
+                                                            scrollState = internalScrollState,
+                                                            viewportRef = viewportRef,
+                                                            bringIntoViewPaddingPx = bringIntoViewPaddingPx,
+                                                            drawerTopSpacingPx = drawerTopSpacingPx,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        },
+                                    )
                                 }
                             }
                         }
@@ -317,3 +547,379 @@ fun FlowOptions(
         }
     }
 }
+
+/**
+ * Isolated non-inline composable so reading expansion state via [computedStateOf] only recomposes
+ * the item whose expansion state actually flipped—never the outer [FlowOptions] container or
+ * unrelated sibling tiles.
+ */
+@Composable
+private fun FlowOptionReflowItem(
+    item: FlowOptionItemDefinition,
+    state: FlowOptionsState,
+    lookaheadScope: LookaheadScope,
+    boundsTransform: BoundsTransform,
+    autoBringIntoView: Boolean,
+    scrollState: ScrollState?,
+    viewportRef: OnDemandCoordinatesRef,
+    bringIntoViewPaddingPx: Float,
+) {
+    val isExpanded by remember(state, item.key) {
+        computedStateOf { state.isExpanded(item.key) }
+    }
+    val itemScope = remember(state, item.key) {
+        FlowOptionItemScopeImpl(itemKey = item.key, state = state)
+    }
+    val isFullWidth = item.forceFullWidth || isExpanded
+    val bringIntoViewHandle = rememberBringIntoViewOnExpand(
+        isExpanded = isExpanded,
+        enabled = autoBringIntoView,
+        scrollState = scrollState,
+        viewportRef = viewportRef,
+        paddingPx = bringIntoViewPaddingPx,
+    )
+
+    Box(
+        modifier = Modifier
+            .flowOptionFullWidth(isFullWidth)
+            .zIndex(if (isExpanded) 1f else 0f)
+            .animateBounds(
+                lookaheadScope = lookaheadScope,
+                boundsTransform = boundsTransform,
+            )
+            .trackCoordinatesOnDemand(bringIntoViewHandle.itemRef)
+            .then(
+                if (scrollState == null && autoBringIntoView) {
+                    Modifier.bringIntoViewRequester(bringIntoViewHandle.requester)
+                } else {
+                    Modifier
+                }
+            ),
+    ) {
+        item.reflowContent.invoke(itemScope)
+    }
+}
+
+@Composable
+private fun FlowOptionDrawerTileItem(
+    item: FlowOptionItemDefinition,
+    state: FlowOptionsState,
+    lookaheadScope: LookaheadScope,
+    boundsTransform: BoundsTransform,
+) {
+    val itemScope = remember(state, item.key) {
+        FlowOptionItemScopeImpl(itemKey = item.key, state = state)
+    }
+    Box(
+        modifier = Modifier
+            .flowDrawerTile(
+                key = item.key,
+                fullWidth = item.forceFullWidth,
+            )
+            .animateBounds(
+                lookaheadScope = lookaheadScope,
+                boundsTransform = boundsTransform,
+            ),
+    ) {
+        item.drawerTileContent.invoke(itemScope)
+    }
+}
+
+@Composable
+private fun FlowOptionDrawerPanelItem(
+    itemKey: Any,
+    panelContent: @Composable FlowOptionItemScope.(anchorCenterXProvider: () -> Float?) -> Unit,
+    state: FlowOptionsState,
+    anchorRegistry: FlowDrawerAnchorRegistry,
+    autoBringIntoView: Boolean,
+    scrollState: ScrollState?,
+    viewportRef: OnDemandCoordinatesRef,
+    bringIntoViewPaddingPx: Float,
+    drawerTopSpacingPx: Float,
+) {
+    val isExpanded by remember(state, itemKey) {
+        computedStateOf { state.isExpanded(itemKey) }
+    }
+    val itemScope = remember(state, itemKey) {
+        FlowOptionItemScopeImpl(itemKey = itemKey, state = state)
+    }
+    // Remembered outside AnimatedVisibility so wasExpanded tracks false -> true accurately.
+    val bringIntoViewHandle = rememberBringIntoViewOnExpand(
+        isExpanded = isExpanded,
+        enabled = autoBringIntoView,
+        scrollState = scrollState,
+        viewportRef = viewportRef,
+        paddingPx = bringIntoViewPaddingPx,
+        extraTopPx = {
+            (anchorRegistry.getHeight(itemKey) ?: 0f) + drawerTopSpacingPx
+        },
+    )
+
+    AnimatedVisibility(
+        visible = isExpanded,
+        modifier = Modifier.flowDrawerPanel(itemKey),
+        enter = fadeIn(
+            animationSpec = spring(
+                stiffness = Spring.StiffnessMediumLow,
+            ),
+        ) + expandVertically(
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
+        ),
+        exit = fadeOut(
+            animationSpec = spring(
+                stiffness = Spring.StiffnessMedium,
+            ),
+        ) + shrinkVertically(
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMedium,
+            ),
+        ),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .trackCoordinatesOnDemand(bringIntoViewHandle.itemRef)
+                .then(
+                    if (scrollState == null && autoBringIntoView) {
+                        Modifier.bringIntoViewRequester(bringIntoViewHandle.requester)
+                    } else {
+                        Modifier
+                    }
+                ),
+        ) {
+            panelContent.invoke(itemScope) {
+                anchorRegistry.getCenterX(itemKey)
+            }
+        }
+    }
+}
+
+@Stable
+private class BringIntoViewHandle(
+    val requester: BringIntoViewRequester,
+    val itemRef: OnDemandCoordinatesRef,
+)
+
+/**
+ * Continuously glides the viewport in lockstep with an expanding item's animation frames so
+ * scrolling happens in one uninterrupted motion (with zero recompositions and zero
+ * `onGloballyPositioned` callbacks during scroll or animation).
+ */
+@Composable
+private fun rememberBringIntoViewOnExpand(
+    isExpanded: Boolean,
+    enabled: Boolean,
+    scrollState: ScrollState?,
+    viewportRef: OnDemandCoordinatesRef,
+    paddingPx: Float,
+    extraTopPx: () -> Float = { 0f },
+): BringIntoViewHandle {
+    val handle = remember {
+        BringIntoViewHandle(
+            requester = BringIntoViewRequester(),
+            itemRef = OnDemandCoordinatesRef(),
+        )
+    }
+    var wasExpanded by remember { mutableStateOf(isExpanded) }
+
+    LaunchedEffect(isExpanded, enabled, scrollState) {
+        if (!enabled) {
+            wasExpanded = isExpanded
+            return@LaunchedEffect
+        }
+
+        if (isExpanded && !wasExpanded) {
+            wasExpanded = true
+
+            if (scrollState != null) {
+                glideIntoView(
+                    scrollState = scrollState,
+                    viewportRef = viewportRef,
+                    itemRef = handle.itemRef,
+                    paddingPx = paddingPx,
+                    extraTopPx = extraTopPx,
+                )
+            } else {
+                fallbackBringIntoView(
+                    handle = handle,
+                    paddingPx = paddingPx,
+                    extraTopPx = extraTopPx,
+                )
+            }
+        } else {
+            wasExpanded = isExpanded
+        }
+    }
+
+    return handle
+}
+
+private suspend fun glideIntoView(
+    scrollState: ScrollState,
+    viewportRef: OnDemandCoordinatesRef,
+    itemRef: OnDemandCoordinatesRef,
+    paddingPx: Float,
+    extraTopPx: () -> Float,
+) {
+    val maxDurationNanos = 900_000_000L // Hard safety cap (900ms)
+    val startNanos = withFrameNanos { it }
+    var lastFrameNanos: Long
+    var lastTop = Float.NaN
+    var lastBottom = Float.NaN
+    var settledFrames = 0
+
+    var sampledTop = 0f
+    var sampledBottom = 0f
+    var sampledDelta = 0f
+
+    fun sampleBounds(): Boolean {
+        val viewport = viewportRef.currentCoordinates() ?: return false
+        val item = itemRef.currentCoordinates() ?: return false
+        if (item.size.height <= 0) return false
+
+        val viewportHeight = viewport.size.height.toFloat()
+        if (viewportHeight <= 0f) return false
+
+        val bounds = viewport.localBoundingBoxOf(item, clipBounds = false)
+        val desiredTop = bounds.top - extraTopPx() - paddingPx
+        val desiredBottom = bounds.bottom + paddingPx
+        val desiredHeight = desiredBottom - desiredTop
+
+        val rawDelta = when {
+            desiredHeight > viewportHeight -> desiredTop
+            desiredBottom > viewportHeight -> desiredBottom - viewportHeight
+            desiredTop < 0f -> desiredTop
+            else -> 0f
+        }
+
+        val canScroll =
+            (rawDelta > 0f && scrollState.value < scrollState.maxValue) ||
+                (rawDelta < 0f && scrollState.value > 0)
+
+        sampledTop = bounds.top
+        sampledBottom = bounds.bottom
+        sampledDelta = if (canScroll) rawDelta else 0f
+        return true
+    }
+
+    // Phase 1: Observe frames until either scrolling is actually needed or expansion settles in-view.
+    while (true) {
+        val frameNanos = withFrameNanos { it }
+        if (frameNanos - startNanos >= maxDurationNanos) return
+
+        if (sampleBounds()) {
+            if (abs(sampledDelta) >= 1f) {
+                lastFrameNanos = frameNanos
+                lastTop = sampledTop
+                lastBottom = sampledBottom
+                break
+            }
+            val boundsStable = !lastTop.isNaN() &&
+                abs(sampledTop - lastTop) < 0.5f &&
+                abs(sampledBottom - lastBottom) < 0.5f
+            if (boundsStable) {
+                settledFrames++
+                if (settledFrames >= 6) return
+            } else {
+                settledFrames = 0
+            }
+            lastTop = sampledTop
+            lastBottom = sampledBottom
+        }
+    }
+
+    // Phase 2: Hold one ScrollScope transaction so user touch (UserInput) cancels us cleanly,
+    // and glide smoothly in lockstep with the expanding bounds until settled.
+    settledFrames = 0
+    scrollState.scroll(MutatePriority.Default) {
+        while (true) {
+            val frameNanos = withFrameNanos { it }
+            if (frameNanos - startNanos >= maxDurationNanos) break
+
+            val dtSeconds = ((frameNanos - lastFrameNanos).coerceIn(1_000_000L, 50_000_000L)) / 1_000_000_000f
+            lastFrameNanos = frameNanos
+
+            if (!sampleBounds()) break
+
+            if (abs(sampledDelta) >= 0.5f) {
+                // Frame-rate-independent exponential smoothing (fast lockstep tracking, no jump).
+                val alpha = 1f - exp(-20f * dtSeconds)
+                val step = if (abs(sampledDelta) < 1.5f) sampledDelta else sampledDelta * alpha
+                scrollBy(step)
+            }
+
+            val boundsStable = !lastTop.isNaN() &&
+                abs(sampledTop - lastTop) < 0.5f &&
+                abs(sampledBottom - lastBottom) < 0.5f
+
+            if (boundsStable && abs(sampledDelta) < 1f) {
+                settledFrames++
+                if (settledFrames >= 4) break
+            } else {
+                settledFrames = 0
+            }
+
+            lastTop = sampledTop
+            lastBottom = sampledBottom
+        }
+    }
+}
+
+private suspend fun fallbackBringIntoView(
+    handle: BringIntoViewHandle,
+    paddingPx: Float,
+    extraTopPx: () -> Float,
+) {
+    delay(90.milliseconds)
+    val initialSize = handle.itemRef.currentSize()
+    if (initialSize.height > 0) {
+        handle.requester.bringIntoView(
+            buildBringIntoViewRect(
+                size = initialSize,
+                extraTopPx = extraTopPx(),
+                paddingPx = paddingPx,
+            )
+        )
+    }
+
+    var observedHeight = handle.itemRef.currentSize().height
+    var stableChecks = 0
+    var elapsedMs = 90L
+    while (elapsedMs < 650L && stableChecks < 2) {
+        delay(50.milliseconds)
+        elapsedMs += 50L
+        val height = handle.itemRef.currentSize().height
+        if (height > 0 && height == observedHeight) {
+            stableChecks++
+        } else {
+            observedHeight = height
+            stableChecks = 0
+        }
+    }
+
+    val finalSize = handle.itemRef.currentSize()
+    if (finalSize.height > 0) {
+        handle.requester.bringIntoView(
+            buildBringIntoViewRect(
+                size = finalSize,
+                extraTopPx = extraTopPx(),
+                paddingPx = paddingPx,
+            )
+        )
+    }
+}
+
+private fun buildBringIntoViewRect(
+    size: IntSize,
+    extraTopPx: Float,
+    paddingPx: Float,
+): Rect = Rect(
+    left = 0f,
+    top = -(extraTopPx + paddingPx),
+    right = size.width.toFloat(),
+    bottom = size.height.toFloat() + paddingPx,
+)
