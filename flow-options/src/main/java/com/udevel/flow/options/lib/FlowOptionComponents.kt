@@ -24,10 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -409,7 +405,7 @@ fun FlowOptionCard(
             }
 
             Icon(
-                imageVector = Icons.Rounded.ExpandMore,
+                imageVector = FlowOptionIcons.ExpandMore,
                 contentDescription = if (isExpanded) "Collapse $title" else "Expand $title",
                 tint = colorScheme.onSurfaceVariant,
                 modifier = Modifier
@@ -598,7 +594,7 @@ fun FlowOptionDrawerTriggerTile(
         }
 
         Icon(
-            imageVector = Icons.Rounded.ExpandMore,
+            imageVector = FlowOptionIcons.ExpandMore,
             contentDescription = if (isExpanded) "Collapse $title" else "Expand $title",
             tint = if (isExpanded) activeAccent else colorScheme.onSurfaceVariant,
             modifier = Modifier
@@ -765,7 +761,7 @@ fun FlowOptionDrawerPanel(
                     .size(36.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Close,
+                    imageVector = FlowOptionIcons.Close,
                     contentDescription = "Close $title",
                     tint = colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp),
@@ -910,7 +906,7 @@ fun FlowOptionToggleTile(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Check,
+                    imageVector = FlowOptionIcons.Check,
                     contentDescription = null,
                     tint = colorScheme.onPrimary,
                     modifier = Modifier.size(12.dp),
