@@ -16,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -48,6 +49,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -77,6 +79,7 @@ import androidx.compose.ui.unit.dp
 
 private val CollapsedTileShape = RoundedCornerShape(14.dp)
 private val ExpandedCardShape = RoundedCornerShape(20.dp)
+private val SectionCardShape = RoundedCornerShape(24.dp)
 
 private class LookaheadSizeNode(
     var preserveHeight: Boolean,
@@ -225,11 +228,66 @@ object FlowOptionsDefaults {
     val DrawerPointerHeight: Dp = 8.dp
     val BringIntoViewPadding: Dp = 16.dp
 
+    val SectionDivider: @Composable () -> Unit = {
+        FlowOptionSectionDivider()
+    }
+
+    val SectionCard: @Composable (content: @Composable () -> Unit) -> Unit = { content ->
+        FlowOptionSectionCard(content = content)
+    }
+
     val BoundsTransform: BoundsTransform = BoundsTransform { _, _ ->
         spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
             stiffness = Spring.StiffnessMediumLow,
         )
+    }
+}
+
+/**
+ * Default Material 3 hairline divider rendered between sections when using
+ * [FlowOptionsSectionStyle.Divider].
+ */
+@Composable
+fun FlowOptionSectionDivider(
+    modifier: Modifier = Modifier,
+    thickness: Dp = 1.dp,
+    color: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+) {
+    HorizontalDivider(
+        modifier = modifier.fillMaxWidth(),
+        thickness = thickness,
+        color = color,
+    )
+}
+
+/**
+ * Default Material 3 rounded container card wrapping each section when using
+ * [FlowOptionsSectionStyle.Card].
+ */
+@Composable
+fun FlowOptionSectionCard(
+    modifier: Modifier = Modifier,
+    shape: Shape = SectionCardShape,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLowest,
+    borderColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+    borderWidth: Dp = 1.dp,
+    contentPadding: PaddingValues = PaddingValues(12.dp),
+    content: @Composable () -> Unit,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = shape,
+        color = containerColor,
+        border = BorderStroke(borderWidth, borderColor),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(contentPadding),
+        ) {
+            content()
+        }
     }
 }
 

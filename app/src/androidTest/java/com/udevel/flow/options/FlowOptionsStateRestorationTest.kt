@@ -6,6 +6,7 @@ import android.os.Parcel
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
@@ -58,6 +59,36 @@ class FlowOptionsStateRestorationTest {
                         Alignment.CenterVertically,
                         FlowOptionsDefaults.BoundsTransform,
                         false,
+                        { contentInvoked.countDown() },
+                    )
+                }
+            }
+            assertTrue(contentInvoked.await(5, TimeUnit.SECONDS))
+        }
+    }
+
+    @Test
+    fun originalScrollStatePositionalSignatureStillAcceptsScrollStateAndContent() {
+        val contentInvoked = CountDownLatch(1)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    FlowOptions(
+                        Modifier,
+                        rememberFlowOptionsState(),
+                        FlowOptionsExpansionStyle.InOrderReflow,
+                        true,
+                        FlowOptionsDefaults.BringIntoViewPadding,
+                        PaddingValues(16.dp),
+                        FlowOptionsDefaults.SectionSpacing,
+                        FlowOptionsDefaults.HeaderSpacing,
+                        FlowOptionsDefaults.ItemHorizontalSpacing,
+                        FlowOptionsDefaults.ItemVerticalSpacing,
+                        FlowOptionsDefaults.DrawerTopSpacing,
+                        Alignment.CenterVertically,
+                        FlowOptionsDefaults.BoundsTransform,
+                        false,
+                        rememberScrollState(),
                         { contentInvoked.countDown() },
                     )
                 }

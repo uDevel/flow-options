@@ -29,6 +29,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,6 +52,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEach
+import androidx.compose.ui.util.fastForEachIndexed
 import androidx.compose.ui.zIndex
 import kotlin.math.abs
 import kotlin.math.exp
@@ -437,6 +439,55 @@ fun FlowOptions(
         boundsTransform = boundsTransform,
         scrollable = scrollable,
         scrollState = null,
+        sectionStyle = FlowOptionsSectionStyle.Divider,
+        sectionDivider = FlowOptionsDefaults.SectionDivider,
+        sectionCard = FlowOptionsDefaults.SectionCard,
+        content = content,
+    )
+}
+
+/**
+ * Displays options in a wrapping flow using an optional caller-owned [scrollState] when
+ * [scrollable] is `true`.
+ */
+@Composable
+fun FlowOptions(
+    modifier: Modifier = Modifier,
+    state: FlowOptionsState = rememberFlowOptionsState(),
+    expansionStyle: FlowOptionsExpansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
+    autoBringIntoView: Boolean = true,
+    bringIntoViewPadding: Dp = FlowOptionsDefaults.BringIntoViewPadding,
+    contentPadding: PaddingValues = PaddingValues(16.dp),
+    sectionSpacing: Dp = FlowOptionsDefaults.SectionSpacing,
+    headerSpacing: Dp = FlowOptionsDefaults.HeaderSpacing,
+    itemHorizontalSpacing: Dp = FlowOptionsDefaults.ItemHorizontalSpacing,
+    itemVerticalSpacing: Dp = FlowOptionsDefaults.ItemVerticalSpacing,
+    drawerTopSpacing: Dp = FlowOptionsDefaults.DrawerTopSpacing,
+    itemVerticalAlignment: Alignment.Vertical = Alignment.CenterVertically,
+    boundsTransform: BoundsTransform = FlowOptionsDefaults.BoundsTransform,
+    scrollable: Boolean = true,
+    scrollState: ScrollState?,
+    content: FlowOptionsScope.() -> Unit,
+) {
+    FlowOptions(
+        modifier = modifier,
+        state = state,
+        expansionStyle = expansionStyle,
+        autoBringIntoView = autoBringIntoView,
+        bringIntoViewPadding = bringIntoViewPadding,
+        contentPadding = contentPadding,
+        sectionSpacing = sectionSpacing,
+        headerSpacing = headerSpacing,
+        itemHorizontalSpacing = itemHorizontalSpacing,
+        itemVerticalSpacing = itemVerticalSpacing,
+        drawerTopSpacing = drawerTopSpacing,
+        itemVerticalAlignment = itemVerticalAlignment,
+        boundsTransform = boundsTransform,
+        scrollable = scrollable,
+        scrollState = scrollState,
+        sectionStyle = FlowOptionsSectionStyle.Divider,
+        sectionDivider = FlowOptionsDefaults.SectionDivider,
+        sectionCard = FlowOptionsDefaults.SectionCard,
         content = content,
     )
 }
@@ -456,6 +507,12 @@ fun FlowOptions(
  * @param scrollable Whether [FlowOptions] manages its own vertical scrolling. Set to `false` when
  *   embedding inside an external scrollable container such as a `LazyColumn` or parent
  *   `verticalScroll` column.
+ * @param sectionStyle Controls visual separation between sections ([FlowOptionsSectionStyle.None],
+ *   [FlowOptionsSectionStyle.Divider], or [FlowOptionsSectionStyle.Card]).
+ * @param sectionDivider Composable rendered between adjacent sections when [sectionStyle] is
+ *   [FlowOptionsSectionStyle.Divider].
+ * @param sectionCard Container composable wrapping each section when [sectionStyle] is
+ *   [FlowOptionsSectionStyle.Card].
  */
 @Composable
 fun FlowOptions(
@@ -473,7 +530,10 @@ fun FlowOptions(
     itemVerticalAlignment: Alignment.Vertical = Alignment.CenterVertically,
     boundsTransform: BoundsTransform = FlowOptionsDefaults.BoundsTransform,
     scrollable: Boolean = true,
-    scrollState: ScrollState?,
+    scrollState: ScrollState? = null,
+    sectionStyle: FlowOptionsSectionStyle,
+    sectionDivider: @Composable () -> Unit = FlowOptionsDefaults.SectionDivider,
+    sectionCard: @Composable (content: @Composable () -> Unit) -> Unit = FlowOptionsDefaults.SectionCard,
     content: FlowOptionsScope.() -> Unit,
 ) {
     val parentOption = LocalParentFlowOption.current
@@ -513,112 +573,166 @@ fun FlowOptions(
             .fillMaxWidth()
             .then(scrollModifier),
     ) {
-        LookaheadScope {
-            val lookaheadScopeRef = remember { OnDemandCoordinatesRef() }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .trackCoordinatesOnDemand(lookaheadScopeRef)
-                    .padding(contentPadding),
-                verticalArrangement = Arrangement.spacedBy(sectionSpacing),
-            ) {
-                sections.fastForEach { section ->
-                    key(section.key) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(headerSpacing),
-                        ) {
-                            if (section.header != null) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        // Scroll containers live outside LookaheadScope; setting
-                                        // animateMotionFrameOfReference = true avoids Compose's
-                                        // BoundsTransformDeferredAnimation leaking an ancestor
-                                        // scroll container's positionInParent() into idle
-                                        // approach placements when nested inside another
-                                        // LookaheadScope (e.g. nested FlowOptions).
-                                        .animateBounds(
-                                            lookaheadScope = this@LookaheadScope,
-                                            boundsTransform = boundsTransform,
-                                            animateMotionFrameOfReference = true,
-                                        ),
-                                ) {
-                                    section.header.invoke()
-                                }
-                            }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(contentPadding),
+            verticalArrangement = Arrangement.spacedBy(
+                if (sectionStyle == FlowOptionsSectionStyle.Divider) {
+                    sectionSpacing / 2
+                } else {
+                    sectionSpacing
+                },
+            ),
+        ) {
+            sections.fastForEachIndexed { index, section ->
+                key(section.key) {
+                    if (index > 0 && sectionStyle == FlowOptionsSectionStyle.Divider) {
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            sectionDivider()
+                        }
+                    }
 
-                            when (expansionStyle) {
-                                FlowOptionsExpansionStyle.InOrderReflow -> {
-                                    FlowOptionsFlowLayout(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .animateFlowApproachHeight(boundsTransform),
-                                        horizontalSpacing = itemHorizontalSpacing,
-                                        verticalSpacing = itemVerticalSpacing,
-                                        verticalAlignment = itemVerticalAlignment,
-                                    ) {
-                                        section.items.fastForEach { item ->
-                                            key(item.key) {
-                                                FlowOptionReflowItem(
-                                                    item = item,
-                                                    state = state,
-                                                    lookaheadScope = this@LookaheadScope,
-                                                    lookaheadScopeRef = lookaheadScopeRef,
-                                                    boundsTransform = boundsTransform,
-                                                    autoBringIntoView = autoBringIntoView,
-                                                    scrollState = resolvedScrollState,
-                                                    viewportRef = viewportRef,
-                                                    bringIntoViewPaddingPx = bringIntoViewPaddingPx,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
+                    // Keep the section subtree in movable content so switching between Card
+                    // and None/Divider preserves remembered item and nested-layout state.
+                    val movableSectionBody = remember(viewportRef) {
+                        movableContentOf<FlowOptionSectionRenderParams> { params ->
+                            FlowOptionSectionBody(
+                                params = params,
+                                viewportRef = viewportRef,
+                            )
+                        }
+                    }
+                    val sectionParams = FlowOptionSectionRenderParams(
+                        section = section,
+                        state = state,
+                        expansionStyle = expansionStyle,
+                        headerSpacing = headerSpacing,
+                        itemHorizontalSpacing = itemHorizontalSpacing,
+                        itemVerticalSpacing = itemVerticalSpacing,
+                        drawerTopSpacing = drawerTopSpacing,
+                        itemVerticalAlignment = itemVerticalAlignment,
+                        boundsTransform = boundsTransform,
+                        autoBringIntoView = autoBringIntoView,
+                        resolvedScrollState = resolvedScrollState,
+                        bringIntoViewPaddingPx = bringIntoViewPaddingPx,
+                    )
 
-                                FlowOptionsExpansionStyle.RowPreservingDrawer -> {
-                                    FlowOptionsDrawerLayout(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalSpacing = itemHorizontalSpacing,
-                                        verticalSpacing = itemVerticalSpacing,
-                                        drawerTopSpacing = drawerTopSpacing,
-                                        verticalAlignment = itemVerticalAlignment,
-                                        tilesContent = {
-                                            section.items.fastForEach { item ->
-                                                key(item.key) {
-                                                    FlowOptionDrawerTileItem(
-                                                        item = item,
-                                                        state = state,
-                                                        lookaheadScope = this@LookaheadScope,
-                                                        boundsTransform = boundsTransform,
-                                                    )
-                                                }
-                                            }
-                                        },
-                                        drawersContent = {
-                                            section.items.fastForEach { item ->
-                                                val panelContent = item.drawerPanelContent
-                                                if (panelContent != null) {
-                                                    key(item.key) {
-                                                        FlowOptionDrawerPanelItem(
-                                                            itemKey = item.key,
-                                                            panelContent = panelContent,
-                                                            state = state,
-                                                            autoBringIntoView = autoBringIntoView,
-                                                            scrollState = resolvedScrollState,
-                                                            viewportRef = viewportRef,
-                                                            bringIntoViewPaddingPx = bringIntoViewPaddingPx,
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        },
-                                    )
-                                }
+                    if (sectionStyle == FlowOptionsSectionStyle.Card) {
+                        sectionCard {
+                            movableSectionBody(sectionParams)
+                        }
+                    } else {
+                        movableSectionBody(sectionParams)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private data class FlowOptionSectionRenderParams(
+    val section: FlowOptionSectionDefinition,
+    val state: FlowOptionsState,
+    val expansionStyle: FlowOptionsExpansionStyle,
+    val headerSpacing: Dp,
+    val itemHorizontalSpacing: Dp,
+    val itemVerticalSpacing: Dp,
+    val drawerTopSpacing: Dp,
+    val itemVerticalAlignment: Alignment.Vertical,
+    val boundsTransform: BoundsTransform,
+    val autoBringIntoView: Boolean,
+    val resolvedScrollState: ScrollState?,
+    val bringIntoViewPaddingPx: Float,
+)
+
+@Composable
+private fun FlowOptionSectionBody(
+    params: FlowOptionSectionRenderParams,
+    viewportRef: OnDemandCoordinatesRef,
+) {
+    val section = params.section
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(params.headerSpacing),
+    ) {
+        if (section.header != null) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                section.header.invoke()
+            }
+        }
+
+        when (params.expansionStyle) {
+            FlowOptionsExpansionStyle.InOrderReflow -> {
+                // Scope LookaheadScope per section so sibling sections glide rigidly with the
+                // outer Column's animated heights instead of starting an independent animateBounds
+                // pass that lags behind their section card or header.
+                LookaheadScope {
+                    val lookaheadScopeRef = remember { OnDemandCoordinatesRef() }
+                    FlowOptionsFlowLayout(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .trackCoordinatesOnDemand(lookaheadScopeRef)
+                            .animateFlowApproachHeight(params.boundsTransform),
+                        horizontalSpacing = params.itemHorizontalSpacing,
+                        verticalSpacing = params.itemVerticalSpacing,
+                        verticalAlignment = params.itemVerticalAlignment,
+                    ) {
+                        section.items.fastForEach { item ->
+                            key(item.key) {
+                                FlowOptionReflowItem(
+                                    item = item,
+                                    state = params.state,
+                                    lookaheadScope = this@LookaheadScope,
+                                    lookaheadScopeRef = lookaheadScopeRef,
+                                    boundsTransform = params.boundsTransform,
+                                    autoBringIntoView = params.autoBringIntoView,
+                                    scrollState = params.resolvedScrollState,
+                                    viewportRef = viewportRef,
+                                    bringIntoViewPaddingPx = params.bringIntoViewPaddingPx,
+                                )
                             }
                         }
                     }
                 }
+            }
+
+            FlowOptionsExpansionStyle.RowPreservingDrawer -> {
+                FlowOptionsDrawerLayout(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalSpacing = params.itemHorizontalSpacing,
+                    verticalSpacing = params.itemVerticalSpacing,
+                    drawerTopSpacing = params.drawerTopSpacing,
+                    verticalAlignment = params.itemVerticalAlignment,
+                    tilesContent = {
+                        section.items.fastForEach { item ->
+                            key(item.key) {
+                                FlowOptionDrawerTileItem(
+                                    item = item,
+                                    state = params.state,
+                                )
+                            }
+                        }
+                    },
+                    drawersContent = {
+                        section.items.fastForEach { item ->
+                            val panelContent = item.drawerPanelContent
+                            if (panelContent != null) {
+                                key(item.key) {
+                                    FlowOptionDrawerPanelItem(
+                                        itemKey = item.key,
+                                        panelContent = panelContent,
+                                        state = params.state,
+                                        autoBringIntoView = params.autoBringIntoView,
+                                        scrollState = params.resolvedScrollState,
+                                        viewportRef = viewportRef,
+                                        bringIntoViewPaddingPx = params.bringIntoViewPaddingPx,
+                                    )
+                                }
+                            }
+                        }
+                    },
+                )
             }
         }
     }
@@ -774,8 +888,6 @@ private fun rememberIsCollapsingTransition(
 private fun FlowOptionDrawerTileItem(
     item: FlowOptionItemDefinition,
     state: FlowOptionsState,
-    lookaheadScope: LookaheadScope,
-    boundsTransform: BoundsTransform,
 ) {
     val itemScope = remember(state, item.key) {
         FlowOptionItemScopeImpl(itemKey = item.key, state = state)
@@ -783,17 +895,13 @@ private fun FlowOptionDrawerTileItem(
     val parentOption = remember(state, item.key) {
         ParentFlowOption(state = state, itemKey = item.key)
     }
+    // Drawer panels animate their own approach height via AnimatedVisibility, so drawer tiles
+    // intentionally omit animateBounds to move in lockstep with their row and section card.
     Box(
-        modifier = Modifier
-            .flowDrawerTile(
-                key = item.key,
-                fullWidth = item.forceFullWidth,
-            )
-            .animateBounds(
-                lookaheadScope = lookaheadScope,
-                boundsTransform = boundsTransform,
-                animateMotionFrameOfReference = true,
-            ),
+        modifier = Modifier.flowDrawerTile(
+            key = item.key,
+            fullWidth = item.forceFullWidth,
+        ),
     ) {
         CompositionLocalProvider(LocalParentFlowOption provides parentOption) {
             item.drawerTileContent.invoke(itemScope)

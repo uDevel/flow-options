@@ -12,18 +12,22 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -32,14 +36,19 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.udevel.flow.options.lib.FlowOptionCard
 import com.udevel.flow.options.lib.FlowOptionDrawerTriggerTile
+import com.udevel.flow.options.lib.FlowOptionSectionCard
+import com.udevel.flow.options.lib.FlowOptionSectionDivider
 import com.udevel.flow.options.lib.FlowOptionToggleTile
 import com.udevel.flow.options.lib.FlowOptions
 import com.udevel.flow.options.lib.FlowOptionsExpansionStyle
+import com.udevel.flow.options.lib.FlowOptionsSectionStyle
 import com.udevel.flow.options.lib.FlowOptionsState
 import com.udevel.flow.options.lib.rememberFlowOptionsState
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -506,4 +515,261 @@ class FlowOptionComponentsTest {
                 rtlChevronBounds.right <= rtlCardBounds.right + 0.5f,
         )
     }
+
+    @Test
+    fun dividerSectionStyleRendersBetweenAdjacentSectionsWithBalancedSpacing() = runComposeUiTest {
+        lateinit var density: Density
+        setContent {
+            density = LocalDensity.current
+            MaterialTheme {
+                FlowOptions(
+                    modifier = Modifier.width(320.dp),
+                    state = rememberFlowOptionsState(),
+                    expansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
+                    autoBringIntoView = false,
+                    contentPadding = PaddingValues(16.dp),
+                    sectionSpacing = 24.dp,
+                    scrollable = false,
+                    sectionStyle = FlowOptionsSectionStyle.Divider,
+                    sectionDivider = {
+                        FlowOptionSectionDivider(modifier = Modifier.testTag("section_divider"))
+                    },
+                ) {
+                    section(key = "first", title = "First") {
+                        item(key = "a") {
+                            FlowOptionToggleTile(
+                                title = "Alpha",
+                                checked = false,
+                                onCheckedChange = {},
+                                modifier = Modifier.testTag("tile_alpha"),
+                            )
+                        }
+                    }
+                    section(key = "second", title = "Second") {
+                        item(key = "b") {
+                            FlowOptionToggleTile(
+                                title = "Beta",
+                                checked = false,
+                                onCheckedChange = {},
+                            )
+                        }
+                    }
+                    section(key = "third", title = "Third") {
+                        item(key = "c") {
+                            FlowOptionToggleTile(
+                                title = "Gamma",
+                                checked = false,
+                                onCheckedChange = {},
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val dividers = onAllNodesWithTag("section_divider", useUnmergedTree = true).fetchSemanticsNodes()
+        assertEquals("Expected one divider between each pair of adjacent sections", 2, dividers.size)
+
+        val alphaBounds = onNodeWithTag("tile_alpha", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val firstDividerBounds = dividers[0].boundsInRoot
+        val secondHeaderBounds = onNodeWithText("Second", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val expectedHalfSpacingPx = with(density) { 12.dp.toPx() }
+
+        val gapAbove = firstDividerBounds.top - alphaBounds.bottom
+        val gapBelow = secondHeaderBounds.top - firstDividerBounds.bottom
+        assertTrue(
+            "Expected ~${expectedHalfSpacingPx}px above divider, was ${gapAbove}px",
+            abs(gapAbove - expectedHalfSpacingPx) <= 1.5f,
+        )
+        assertTrue(
+            "Expected ~${expectedHalfSpacingPx}px below divider, was ${gapBelow}px",
+            abs(gapBelow - expectedHalfSpacingPx) <= 1.5f,
+        )
+    }
+
+    @Test
+    fun noneSectionStyleOmitsDividersAndUsesFullSectionSpacing() = runComposeUiTest {
+        lateinit var density: Density
+        setContent {
+            density = LocalDensity.current
+            MaterialTheme {
+                FlowOptions(
+                    modifier = Modifier.width(320.dp),
+                    state = rememberFlowOptionsState(),
+                    expansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
+                    autoBringIntoView = false,
+                    contentPadding = PaddingValues(16.dp),
+                    sectionSpacing = 24.dp,
+                    scrollable = false,
+                    sectionStyle = FlowOptionsSectionStyle.None,
+                    sectionDivider = {
+                        FlowOptionSectionDivider(modifier = Modifier.testTag("section_divider"))
+                    },
+                ) {
+                    section(key = "first", title = "First") {
+                        item(key = "a") {
+                            FlowOptionToggleTile(
+                                title = "Alpha",
+                                checked = false,
+                                onCheckedChange = {},
+                                modifier = Modifier.testTag("tile_alpha"),
+                            )
+                        }
+                    }
+                    section(key = "second", title = "Second") {
+                        item(key = "b") {
+                            FlowOptionToggleTile(
+                                title = "Beta",
+                                checked = false,
+                                onCheckedChange = {},
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val dividers = onAllNodesWithTag("section_divider", useUnmergedTree = true).fetchSemanticsNodes()
+        assertEquals("Expected no dividers in None section style", 0, dividers.size)
+
+        val alphaBounds = onNodeWithTag("tile_alpha", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val secondHeaderBounds = onNodeWithText("Second", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val expectedSpacingPx = with(density) { 24.dp.toPx() }
+        val actualSpacingPx = secondHeaderBounds.top - alphaBounds.bottom
+        assertTrue(
+            "Expected ~${expectedSpacingPx}px between sections without divider, was ${actualSpacingPx}px",
+            abs(actualSpacingPx - expectedSpacingPx) <= 1.5f,
+        )
+    }
+
+    @Test
+    fun cardSectionStyleWrapsEachSectionAndOmitsDividers() = runComposeUiTest {
+        lateinit var density: Density
+        setContent {
+            density = LocalDensity.current
+            MaterialTheme {
+                FlowOptions(
+                    modifier = Modifier.width(320.dp),
+                    state = rememberFlowOptionsState(),
+                    expansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
+                    autoBringIntoView = false,
+                    contentPadding = PaddingValues(16.dp),
+                    sectionSpacing = 16.dp,
+                    scrollable = false,
+                    sectionStyle = FlowOptionsSectionStyle.Card,
+                    sectionDivider = {
+                        FlowOptionSectionDivider(modifier = Modifier.testTag("section_divider"))
+                    },
+                    sectionCard = { content ->
+                        FlowOptionSectionCard(
+                            modifier = Modifier.testTag("section_card"),
+                            content = content,
+                        )
+                    },
+                ) {
+                    section(key = "first", title = "First") {
+                        item(key = "a") {
+                            FlowOptionToggleTile(
+                                title = "Alpha",
+                                checked = false,
+                                onCheckedChange = {},
+                                modifier = Modifier.testTag("tile_alpha"),
+                            )
+                        }
+                    }
+                    section(key = "second", title = "Second") {
+                        item(key = "b") {
+                            FlowOptionToggleTile(
+                                title = "Beta",
+                                checked = false,
+                                onCheckedChange = {},
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val dividers = onAllNodesWithTag("section_divider", useUnmergedTree = true).fetchSemanticsNodes()
+        assertEquals("Expected no dividers in Card section style", 0, dividers.size)
+
+        val cards = onAllNodesWithTag("section_card", useUnmergedTree = true).fetchSemanticsNodes()
+        assertEquals("Expected one card per section", 2, cards.size)
+
+        val firstCardBounds = cards[0].unclippedBoundsInRoot()
+        val secondCardBounds = cards[1].unclippedBoundsInRoot()
+        val alphaBounds = onNodeWithTag("tile_alpha", useUnmergedTree = true)
+            .fetchSemanticsNode().unclippedBoundsInRoot()
+        val secondHeaderBounds = onNodeWithText("Second", useUnmergedTree = true)
+            .fetchSemanticsNode().unclippedBoundsInRoot()
+
+        assertTrue(
+            "Alpha tile ($alphaBounds) should sit inside first section card ($firstCardBounds)",
+            alphaBounds.left >= firstCardBounds.left &&
+                alphaBounds.right <= firstCardBounds.right &&
+                alphaBounds.top >= firstCardBounds.top &&
+                alphaBounds.bottom <= firstCardBounds.bottom,
+        )
+        assertTrue(
+            "Second header ($secondHeaderBounds) should sit inside second section card ($secondCardBounds)",
+            secondHeaderBounds.left >= secondCardBounds.left &&
+                secondHeaderBounds.right <= secondCardBounds.right &&
+                secondHeaderBounds.top >= secondCardBounds.top &&
+                secondHeaderBounds.bottom <= secondCardBounds.bottom,
+        )
+
+        val expectedCardGapPx = with(density) { 16.dp.toPx() }
+        val actualCardGapPx = secondCardBounds.top - firstCardBounds.bottom
+        assertTrue(
+            "Expected ~${expectedCardGapPx}px gap between section cards, was ${actualCardGapPx}px",
+            abs(actualCardGapPx - expectedCardGapPx) <= 1.5f,
+        )
+    }
+
+    @Test
+    fun switchingSectionStylePreservesRememberedItemState() = runComposeUiTest {
+        val state = FlowOptionsState(initialExpandedKeys = setOf("name"))
+        var sectionStyle by mutableStateOf(FlowOptionsSectionStyle.Divider)
+        var draftSetter: ((String) -> Unit)? = null
+
+        setContent {
+            MaterialTheme {
+                FlowOptions(
+                    modifier = Modifier.width(320.dp),
+                    state = state,
+                    expansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
+                    autoBringIntoView = false,
+                    scrollable = false,
+                    sectionStyle = sectionStyle,
+                ) {
+                    section(key = "account", title = "Account") {
+                        expandableOption(key = "name", title = "Display name") {
+                            var draft by remember { mutableStateOf("Initial") }
+                            draftSetter = { draft = it }
+                            Text(draft, modifier = Modifier.testTag("draft_value"))
+                        }
+                    }
+                }
+            }
+        }
+
+        runOnIdle { draftSetter?.invoke("Unsaved Edit") }
+        onNodeWithTag("draft_value").assert(hasText("Unsaved Edit"))
+
+        runOnIdle { sectionStyle = FlowOptionsSectionStyle.Card }
+        onNodeWithTag("draft_value").assert(hasText("Unsaved Edit"))
+
+        runOnIdle { sectionStyle = FlowOptionsSectionStyle.None }
+        onNodeWithTag("draft_value").assert(hasText("Unsaved Edit"))
+
+        runOnIdle { sectionStyle = FlowOptionsSectionStyle.Divider }
+        onNodeWithTag("draft_value").assert(hasText("Unsaved Edit"))
+    }
+
+    private fun SemanticsNode.unclippedBoundsInRoot(): Rect =
+        Rect(positionInRoot, size.toSize())
 }

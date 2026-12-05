@@ -43,6 +43,20 @@ enum class FlowOptionsExpansionStyle {
 }
 
 /**
+ * Controls how sections are visually separated inside [FlowOptions].
+ */
+enum class FlowOptionsSectionStyle {
+    /** Sections are separated only by vertical whitespace (`sectionSpacing`). */
+    None,
+
+    /** Sections are separated by an animated hairline divider. */
+    Divider,
+
+    /** Each section is enclosed in a rounded Material 3 container card. */
+    Card,
+}
+
+/**
  * State holder managing expansion state for a [FlowOptions] layout.
  */
 @Stable

@@ -90,8 +90,10 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.udevel.flow.options.lib.FlowOptions
+import com.udevel.flow.options.lib.FlowOptionsDefaults
 import com.udevel.flow.options.lib.FlowOptionsExpansionMode
 import com.udevel.flow.options.lib.FlowOptionsExpansionStyle
+import com.udevel.flow.options.lib.FlowOptionsSectionStyle
 import com.udevel.flow.options.lib.rememberFlowOptionsState
 import com.udevel.flow.options.ui.theme.AccentPreset
 import com.udevel.flow.options.ui.theme.AppThemeMode
@@ -130,6 +132,7 @@ private enum class ProxyMode(val label: String) {
 fun FlowOptionsSampleApp(
     initialExpandedKeys: Set<Any> = emptySet(),
     initialExpansionStyle: FlowOptionsExpansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
+    initialSectionStyle: FlowOptionsSectionStyle = FlowOptionsSectionStyle.Divider,
     initialNestedExpandedKeys: Set<Any> = emptySet(),
 ) {
     var themeMode by rememberSaveable { mutableStateOf(AppThemeMode.System) }
@@ -146,6 +149,7 @@ fun FlowOptionsSampleApp(
             onAccentPresetChange = { accentPreset = it },
             initialExpandedKeys = initialExpandedKeys,
             initialExpansionStyle = initialExpansionStyle,
+            initialSectionStyle = initialSectionStyle,
             initialNestedExpandedKeys = initialNestedExpandedKeys,
         )
     }
@@ -160,10 +164,12 @@ fun FlowOptionsSampleScreen(
     onAccentPresetChange: (AccentPreset) -> Unit,
     initialExpandedKeys: Set<Any> = emptySet(),
     initialExpansionStyle: FlowOptionsExpansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
+    initialSectionStyle: FlowOptionsSectionStyle = FlowOptionsSectionStyle.Divider,
     initialNestedExpandedKeys: Set<Any> = emptySet(),
 ) {
     var expansionMode by rememberSaveable { mutableStateOf(FlowOptionsExpansionMode.Single) }
     var expansionStyle by rememberSaveable { mutableStateOf(initialExpansionStyle) }
+    var sectionStyle by rememberSaveable { mutableStateOf(initialSectionStyle) }
     val flowOptionsState = rememberFlowOptionsState(
         initialExpandedKeys = initialExpandedKeys,
         expansionMode = expansionMode,
@@ -346,11 +352,49 @@ fun FlowOptionsSampleScreen(
                         }
                     }
                 }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Sections",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    SingleChoiceSegmentedButtonRow {
+                        val sectionStyles = FlowOptionsSectionStyle.entries
+                        sectionStyles.forEachIndexed { index, style ->
+                            SegmentedButton(
+                                selected = sectionStyle == style,
+                                onClick = { sectionStyle = style },
+                                icon = {},
+                                shape = SegmentedButtonDefaults.itemShape(
+                                    index = index,
+                                    count = sectionStyles.size,
+                                ),
+                            ) {
+                                Text(
+                                    text = style.name,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             FlowOptions(
                 state = flowOptionsState,
                 expansionStyle = expansionStyle,
+                sectionStyle = sectionStyle,
+                sectionSpacing = if (sectionStyle == FlowOptionsSectionStyle.Card) {
+                    16.dp
+                } else {
+                    FlowOptionsDefaults.SectionSpacing
+                },
                 scrollState = scrollState,
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(
@@ -783,6 +827,7 @@ fun FlowOptionsSampleScreen(
                         FlowOptions(
                             state = nestedFlowOptionsState,
                             expansionStyle = expansionStyle,
+                            sectionStyle = FlowOptionsSectionStyle.None,
                             scrollable = false,
                             contentPadding = PaddingValues(0.dp),
                             sectionSpacing = 12.dp,
@@ -1033,6 +1078,16 @@ private fun FlowOptionsSampleExpandedDrawerPreview() {
     FlowOptionsSampleApp(
         initialExpandedKeys = setOf("accent"),
         initialExpansionStyle = FlowOptionsExpansionStyle.RowPreservingDrawer,
+    )
+}
+
+@Preview(showBackground = true, widthDp = 412, heightDp = 892)
+@Composable
+private fun FlowOptionsSampleSectionCardPreview() {
+    FlowOptionsSampleApp(
+        initialExpandedKeys = setOf("accent"),
+        initialExpansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
+        initialSectionStyle = FlowOptionsSectionStyle.Card,
     )
 }
 
