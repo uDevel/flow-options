@@ -2,19 +2,32 @@ package com.udevel.flow.options
 
 import android.os.SystemClock
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.AltRoute
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ComposeUiTestConfig
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ActivityScenario
@@ -390,6 +403,91 @@ class FlowOptionsReflowTest {
             assertTrue(
                 "Notifications header bounced downward by ${downwardBounce}px while Accent collapsed (expected < 1px)",
                 downwardBounce < 1f,
+            )
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalTestApi::class)
+    fun expandingFlowOptionCardRevealsExpandedItemsDuringOpeningWithoutExtraWrapping() {
+        val state = FlowOptionsState(initialExpansionMode = FlowOptionsExpansionMode.Single)
+        val subtitleText = "Route outbound requests through a proxy"
+        val animationScale = object : MotionDurationScale {
+            override val scaleFactor = 1f
+        }
+
+        runComposeUiTest(ComposeUiTestConfig(effectContext = animationScale)) {
+            setContent {
+                MaterialTheme {
+                    FlowOptions(
+                        modifier = Modifier.width(390.dp),
+                        state = state,
+                        autoBringIntoView = false,
+                        contentPadding = PaddingValues(16.dp),
+                        scrollable = false,
+                    ) {
+                        section(key = "network", title = "Network rules") {
+                            item(key = "proxy") {
+                                FlowOptionCard(
+                                    title = "Proxy",
+                                    valueSummary = "System",
+                                    subtitle = subtitleText,
+                                    icon = Icons.AutoMirrored.Rounded.AltRoute,
+                                    isExpanded = isExpanded,
+                                    onToggle = ::toggle,
+                                    modifier = Modifier.testTag("proxy_card"),
+                                ) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        listOf("Direct", "System", "Manual").forEach { label ->
+                                            FilterChip(
+                                                selected = label == "System",
+                                                onClick = {},
+                                                label = { Text(label) },
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            val card = onNodeWithTag("proxy_card", useUnmergedTree = true)
+            val collapsedWidth = card.fetchSemanticsNode().size.width
+            val revealedWidths = mutableListOf<Int>()
+            val subtitleHeights = mutableListOf<Int>()
+            mainClock.autoAdvance = false
+            runOnIdle { state.expand("proxy") }
+            repeat(35) {
+                mainClock.advanceTimeByFrame()
+                onAllNodesWithText(subtitleText, useUnmergedTree = true)
+                    .fetchSemanticsNodes().singleOrNull()?.let { subtitleHeights.add(it.size.height) }
+                val direct = onAllNodesWithText("Direct", useUnmergedTree = true)
+                    .fetchSemanticsNodes().singleOrNull()
+                if (direct != null && direct.boundsInRoot.height > 10f) {
+                    revealedWidths.add(card.fetchSemanticsNode().size.width)
+                }
+            }
+
+            mainClock.autoAdvance = true
+            val expandedWidth = card.fetchSemanticsNode().size.width
+            val settled = onNodeWithText(subtitleText, useUnmergedTree = true)
+                .fetchSemanticsNode().size.height
+            assertTrue("Subtitle should be measured during opening", subtitleHeights.isNotEmpty())
+            val peak = subtitleHeights.max()
+            assertTrue("Settled subtitle height should be positive, was $settled", settled > 0)
+            assertTrue(
+                "Subtitle temporarily wrapped taller during expansion (peak=${peak}px, settled=${settled}px)",
+                peak <= settled + 1,
+            )
+            assertTrue(
+                "Direct should appear between widths $collapsedWidth and $expandedWidth. " +
+                    "Visible at $revealedWidths",
+                revealedWidths.any { it > collapsedWidth && it < expandedWidth },
             )
         }
     }

@@ -22,7 +22,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.AltRoute
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Check
@@ -31,11 +33,15 @@ import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DensitySmall
 import androidx.compose.material.icons.rounded.FormatSize
+import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Tune
@@ -114,10 +120,17 @@ private enum class LogLevel(val label: String, val detail: String) {
     Debug("Debug", "Verbose diagnostic traces"),
 }
 
+private enum class ProxyMode(val label: String) {
+    Direct("Direct"),
+    System("System"),
+    Manual("Manual"),
+}
+
 @Composable
 fun FlowOptionsSampleApp(
     initialExpandedKeys: Set<Any> = emptySet(),
     initialExpansionStyle: FlowOptionsExpansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
+    initialNestedExpandedKeys: Set<Any> = emptySet(),
 ) {
     var themeMode by rememberSaveable { mutableStateOf(AppThemeMode.System) }
     var accentPreset by rememberSaveable { mutableStateOf(AccentPreset.Indigo) }
@@ -133,6 +146,7 @@ fun FlowOptionsSampleApp(
             onAccentPresetChange = { accentPreset = it },
             initialExpandedKeys = initialExpandedKeys,
             initialExpansionStyle = initialExpansionStyle,
+            initialNestedExpandedKeys = initialNestedExpandedKeys,
         )
     }
 }
@@ -146,11 +160,16 @@ fun FlowOptionsSampleScreen(
     onAccentPresetChange: (AccentPreset) -> Unit,
     initialExpandedKeys: Set<Any> = emptySet(),
     initialExpansionStyle: FlowOptionsExpansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
+    initialNestedExpandedKeys: Set<Any> = emptySet(),
 ) {
     var expansionMode by rememberSaveable { mutableStateOf(FlowOptionsExpansionMode.Single) }
     var expansionStyle by rememberSaveable { mutableStateOf(initialExpansionStyle) }
     val flowOptionsState = rememberFlowOptionsState(
         initialExpandedKeys = initialExpandedKeys,
+        expansionMode = expansionMode,
+    )
+    val nestedFlowOptionsState = rememberFlowOptionsState(
+        initialExpandedKeys = initialNestedExpandedKeys,
         expansionMode = expansionMode,
     )
     val scrollState = rememberScrollState()
@@ -178,6 +197,11 @@ fun FlowOptionsSampleScreen(
     // Advanced state
     var logLevel by remember { mutableStateOf(LogLevel.Info) }
     var crashReports by remember { mutableStateOf(true) }
+    var proxyMode by remember { mutableStateOf(ProxyMode.System) }
+    var customProxyHost by remember { mutableStateOf("proxy.internal:8080") }
+    var retryCount by remember { mutableIntStateOf(3) }
+    var strictTls by remember { mutableStateOf(true) }
+    var preferIpv6 by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
@@ -200,6 +224,12 @@ fun FlowOptionsSampleScreen(
         cacheLimitMb = 250f
         logLevel = LogLevel.Info
         crashReports = true
+        proxyMode = ProxyMode.System
+        customProxyHost = "proxy.internal:8080"
+        retryCount = 3
+        strictTls = true
+        preferIpv6 = false
+        nestedFlowOptionsState.collapseAll()
         flowOptionsState.collapseAll()
         coroutineScope.launch {
             scrollState.animateScrollTo(0)
@@ -230,7 +260,11 @@ fun FlowOptionsSampleScreen(
                 },
                 actions = {
                     if (flowOptionsState.hasExpandedItems) {
-                        IconButton(onClick = { flowOptionsState.collapseAll() }) {
+                        IconButton(
+                            onClick = {
+                                flowOptionsState.collapseAll()
+                            },
+                        ) {
                             Icon(
                                 imageVector = Icons.Rounded.CloseFullscreen,
                                 contentDescription = "Collapse all",
@@ -735,9 +769,125 @@ fun FlowOptionsSampleScreen(
                 section(
                     key = "advanced",
                     title = "Advanced",
-                    subtitle = "Diagnostics and inline destructive actions",
+                    subtitle = "Diagnostics, nested flow options, and reset",
                     icon = Icons.Rounded.Tune,
                 ) {
+                    expandableOption(
+                        key = "nested_options",
+                        title = "Nested options",
+                        valueSummary = "${proxyMode.label} · ${if (retryCount == 0) "No retries" else "${retryCount}×"}",
+                        subtitle = "A nested FlowOptions container inside an expanded option",
+                        icon = Icons.Rounded.AccountTree,
+                        compact = compactTiles,
+                    ) {
+                        FlowOptions(
+                            state = nestedFlowOptionsState,
+                            expansionStyle = expansionStyle,
+                            scrollable = false,
+                            contentPadding = PaddingValues(0.dp),
+                            sectionSpacing = 12.dp,
+                            headerSpacing = 8.dp,
+                        ) {
+                            section(
+                                key = "nested_network",
+                                title = "Network rules",
+                                subtitle = "Follows the selected layout style and expansion mode",
+                            ) {
+                                expandableOption(
+                                    key = "nested_proxy",
+                                    title = "Proxy",
+                                    valueSummary = if (proxyMode == ProxyMode.Manual) {
+                                        customProxyHost.ifBlank { "Manual" }
+                                    } else {
+                                        proxyMode.label
+                                    },
+                                    subtitle = "Route outbound requests through a proxy",
+                                    icon = Icons.AutoMirrored.Rounded.AltRoute,
+                                    compact = compactTiles,
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            ProxyMode.entries.forEach { mode ->
+                                                FilterChip(
+                                                    selected = proxyMode == mode,
+                                                    onClick = { proxyMode = mode },
+                                                    label = { Text(mode.label) },
+                                                )
+                                            }
+                                        }
+                                        if (proxyMode == ProxyMode.Manual) {
+                                            OutlinedTextField(
+                                                value = customProxyHost,
+                                                onValueChange = { customProxyHost = it },
+                                                label = { Text("Proxy host") },
+                                                singleLine = true,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            )
+                                        }
+                                    }
+                                }
+
+                                expandableOption(
+                                    key = "nested_retries",
+                                    title = "Retries",
+                                    valueSummary = if (retryCount == 0) "Off" else "$retryCount×",
+                                    subtitle = "Automatic retry attempts for transient failures",
+                                    icon = Icons.Rounded.Replay,
+                                    compact = compactTiles,
+                                ) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        listOf(0, 1, 3, 5).forEach { count ->
+                                            FilterChip(
+                                                selected = retryCount == count,
+                                                onClick = { retryCount = count },
+                                                label = { Text(if (count == 0) "Off" else "$count×") },
+                                            )
+                                        }
+                                    }
+                                }
+
+                                toggleOption(
+                                    key = "nested_tls",
+                                    title = "Strict TLS",
+                                    checked = strictTls,
+                                    onCheckedChange = { strictTls = it },
+                                    icon = Icons.Rounded.Lock,
+                                    compact = compactTiles,
+                                )
+
+                                toggleOption(
+                                    key = "nested_ipv6",
+                                    title = "IPv6",
+                                    checked = preferIpv6,
+                                    onCheckedChange = { preferIpv6 = it },
+                                    icon = Icons.Rounded.Language,
+                                    compact = compactTiles,
+                                )
+
+                                actionOption(
+                                    key = "nested_ping",
+                                    title = "Ping",
+                                    subtitle = "Test route",
+                                    icon = Icons.Rounded.Speed,
+                                    compact = compactTiles,
+                                    onClick = {
+                                        coroutineScope.launch {
+                                            snackbarHostState.showSnackbar(
+                                                "Route OK via ${proxyMode.label} (${if (strictTls) "Strict TLS" else "Standard TLS"})"
+                                            )
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+
                     expandableOption(
                         key = "log_level",
                         title = "Log level",
@@ -883,5 +1033,15 @@ private fun FlowOptionsSampleExpandedDrawerPreview() {
     FlowOptionsSampleApp(
         initialExpandedKeys = setOf("accent"),
         initialExpansionStyle = FlowOptionsExpansionStyle.RowPreservingDrawer,
+    )
+}
+
+@Preview(showBackground = true, widthDp = 412, heightDp = 892)
+@Composable
+private fun FlowOptionsSampleNestedExpandedPreview() {
+    FlowOptionsSampleApp(
+        initialExpandedKeys = setOf("nested_options"),
+        initialExpansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
+        initialNestedExpandedKeys = setOf("nested_proxy"),
     )
 }

@@ -11,6 +11,8 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import java.lang.ref.WeakReference
+import java.util.WeakHashMap
 
 /**
  * Controls how many option items may be expanded at the same time.
@@ -56,7 +58,7 @@ class FlowOptionsState(
             _expansionMode = value
             val currentKeys = _expandedKeys
             if (value == FlowOptionsExpansionMode.Single && currentKeys.size > 1) {
-                _expandedKeys = setOf(currentKeys.last())
+                updateExpandedKeys(setOf(currentKeys.last()))
             }
         }
 
@@ -68,6 +70,14 @@ class FlowOptionsState(
         }
     )
 
+    private class ParentLink(parent: FlowOptionsState, val key: Any) {
+        val parent = WeakReference(parent)
+        var compositionCount = 0
+    }
+
+    private val parentLinks = mutableListOf<ParentLink>()
+    private val childLinks = WeakHashMap<FlowOptionsState, MutableList<ParentLink>>()
+
     val expandedKeys: Set<Any>
         get() = _expandedKeys
 
@@ -78,7 +88,7 @@ class FlowOptionsState(
     fun toggle(key: Any) {
         val currentKeys = _expandedKeys
         if (key in currentKeys) {
-            _expandedKeys = currentKeys - key
+            updateExpandedKeys(currentKeys - key)
         } else {
             expand(key)
         }
@@ -89,12 +99,12 @@ class FlowOptionsState(
         when (_expansionMode) {
             FlowOptionsExpansionMode.Single -> {
                 if (currentKeys.size == 1 && key in currentKeys) return
-                _expandedKeys = setOf(key)
+                updateExpandedKeys(setOf(key))
             }
 
             FlowOptionsExpansionMode.Multiple -> {
                 if (key in currentKeys) return
-                _expandedKeys = currentKeys + key
+                updateExpandedKeys(currentKeys + key)
             }
         }
     }
@@ -102,14 +112,70 @@ class FlowOptionsState(
     fun collapse(key: Any) {
         val currentKeys = _expandedKeys
         if (key in currentKeys) {
-            _expandedKeys = currentKeys - key
+            updateExpandedKeys(currentKeys - key)
         }
     }
 
     fun collapseAll() {
         if (_expandedKeys.isNotEmpty()) {
-            _expandedKeys = emptySet()
+            updateExpandedKeys(emptySet())
         }
+    }
+
+    internal fun registerChildState(parentKey: Any, childState: FlowOptionsState) {
+        if (childState === this) return
+        childState.removeInactiveParentLinks(this, parentKey)
+        val links = childLinks.getOrPut(childState) { mutableListOf() }
+        val link = links.firstOrNull { it.key == parentKey } ?: ParentLink(this, parentKey).also {
+            links.add(it)
+            childState.parentLinks.add(it)
+        }
+        link.compositionCount++
+    }
+
+    internal fun unregisterChildState(parentKey: Any, childState: FlowOptionsState) {
+        val link = childLinks[childState]?.firstOrNull { it.key == parentKey } ?: return
+        // Hoisted state can survive disposal when an item goes offscreen. Keep its weak link
+        // so a collapse still reaches it, and discard the link if the state gains a new owner.
+        if (link.compositionCount > 0) {
+            link.compositionCount--
+        }
+        if (link.compositionCount == 0 && childState.parentLinks.any { it.compositionCount > 0 }) {
+            childState.removeInactiveParentLinks()
+        }
+    }
+
+    internal fun removeInactiveParentLinks(
+        currentParent: FlowOptionsState? = null,
+        currentKey: Any? = null,
+    ) {
+        parentLinks.removeAll { link ->
+            val parent = link.parent.get()
+            when {
+                parent == null -> true
+                link.compositionCount > 0 -> false
+                parent === currentParent && link.key == currentKey -> false
+                else -> {
+                    val links = parent.childLinks[this]
+                    links?.remove(link)
+                    if (links.isNullOrEmpty()) parent.childLinks.remove(this)
+                    true
+                }
+            }
+        }
+    }
+
+    private fun updateExpandedKeys(newKeys: Set<Any>) {
+        val previousKeys = _expandedKeys
+        if (previousKeys == newKeys) return
+        _expandedKeys = newKeys
+        if (childLinks.isEmpty()) return
+        val collapsedKeys = previousKeys - newKeys
+        if (collapsedKeys.isEmpty()) return
+        val childrenToCollapse = childLinks.entries.mapNotNull { (child, links) ->
+            if (links.any { it.key in collapsedKeys }) child else null
+        }
+        childrenToCollapse.forEach { it.collapseAll() }
     }
 
     companion object {

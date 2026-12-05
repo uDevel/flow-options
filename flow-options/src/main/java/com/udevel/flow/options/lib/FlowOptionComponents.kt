@@ -42,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
@@ -53,14 +54,82 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ApproachLayoutModifierNode
+import androidx.compose.ui.layout.ApproachMeasureScope
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 
 private val CollapsedTileShape = RoundedCornerShape(14.dp)
 private val ExpandedCardShape = RoundedCornerShape(20.dp)
+
+private class LookaheadSizeNode(
+    var preserveHeight: Boolean,
+) : Modifier.Node(), ApproachLayoutModifierNode {
+    override fun isMeasurementApproachInProgress(lookaheadSize: IntSize): Boolean = false
+
+    override fun ApproachMeasureScope.approachMeasure(
+        measurable: Measurable,
+        constraints: Constraints,
+    ): MeasureResult {
+        val targetWidth = lookaheadSize.width
+        val targetHeight = lookaheadSize.height
+        val overrideWidth = targetWidth > 0 && constraints.maxWidth < targetWidth
+        val overrideHeight = preserveHeight &&
+            targetHeight > 0 &&
+            constraints.hasBoundedHeight &&
+            constraints.maxHeight < targetHeight
+
+        if (!overrideWidth && !overrideHeight) {
+            val placeable = measurable.measure(constraints)
+            return layout(placeable.width, placeable.height) {
+                placeable.place(0, 0)
+            }
+        }
+        val childConstraints = constraints.copy(
+            minWidth = if (overrideWidth) targetWidth else constraints.minWidth,
+            maxWidth = if (overrideWidth) targetWidth else constraints.maxWidth,
+            maxHeight = if (overrideHeight) targetHeight else constraints.maxHeight,
+        )
+        val placeable = measurable.measure(childConstraints)
+        val layoutWidth = constraints.constrainWidth(placeable.width)
+        val layoutHeight = constraints.constrainHeight(placeable.height)
+        return layout(layoutWidth, layoutHeight) {
+            placeable.placeRelative(0, 0)
+        }
+    }
+}
+
+private data class LookaheadSizeElement(
+    val preserveHeight: Boolean,
+) : ModifierNodeElement<LookaheadSizeNode>() {
+    override fun create(): LookaheadSizeNode = LookaheadSizeNode(preserveHeight)
+
+    override fun update(node: LookaheadSizeNode) {
+        node.preserveHeight = preserveHeight
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "measureAtLookaheadSize"
+        properties["preserveHeight"] = preserveHeight
+    }
+}
+
+private fun Modifier.measureAtLookaheadWidth(): Modifier =
+    this then LookaheadSizeElement(preserveHeight = false)
+
+private fun Modifier.measureAtLookaheadSize(): Modifier =
+    this then LookaheadSizeElement(preserveHeight = true)
 
 object FlowOptionsDefaults {
     val SectionSpacing: Dp = 24.dp
@@ -275,7 +344,14 @@ fun FlowOptionCard(
             }
 
             Column(
-                modifier = if (isExpanded) Modifier.weight(1f) else Modifier,
+                modifier = if (isExpanded) {
+                    Modifier
+                        .weight(1f)
+                        .clipToBounds()
+                        .measureAtLookaheadWidth()
+                } else {
+                    Modifier
+                },
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -347,6 +423,7 @@ fun FlowOptionCard(
                         dampingRatio = Spring.DampingRatioNoBouncy,
                         stiffness = Spring.StiffnessMediumLow,
                     ),
+                    expandFrom = Alignment.Top,
                 ),
             exit = fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMedium)) +
                 shrinkVertically(
@@ -354,9 +431,15 @@ fun FlowOptionCard(
                         dampingRatio = Spring.DampingRatioNoBouncy,
                         stiffness = Spring.StiffnessMedium,
                     ),
+                    shrinkTowards = Alignment.Top,
                 ),
         ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clipToBounds()
+                    .measureAtLookaheadSize(),
+            ) {
                 HorizontalDivider(
                     color = colorScheme.outlineVariant.copy(alpha = 0.5f),
                     modifier = Modifier.padding(horizontal = 14.dp),

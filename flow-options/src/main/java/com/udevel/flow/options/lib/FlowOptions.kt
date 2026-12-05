@@ -22,6 +22,8 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.computedStateOf
@@ -30,6 +32,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -470,6 +473,19 @@ fun FlowOptions(
     scrollState: ScrollState?,
     content: FlowOptionsScope.() -> Unit,
 ) {
+    val parentOption = LocalParentFlowOption.current
+    DisposableEffect(parentOption, state) {
+        if (parentOption == null || parentOption.state === state) {
+            state.removeInactiveParentLinks()
+            onDispose { }
+        } else {
+            parentOption.state.registerChildState(parentOption.itemKey, state)
+            onDispose {
+                parentOption.state.unregisterChildState(parentOption.itemKey, state)
+            }
+        }
+    }
+
     val sections = FlowOptionsScopeImpl().apply(content).sections
     val density = LocalDensity.current
     val bringIntoViewPaddingPx = with(density) { bringIntoViewPadding.toPx() }
@@ -511,9 +527,16 @@ fun FlowOptions(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        // Scroll containers live outside LookaheadScope; setting
+                                        // animateMotionFrameOfReference = true avoids Compose's
+                                        // BoundsTransformDeferredAnimation leaking an ancestor
+                                        // scroll container's positionInParent() into idle
+                                        // approach placements when nested inside another
+                                        // LookaheadScope (e.g. nested FlowOptions).
                                         .animateBounds(
                                             lookaheadScope = this@LookaheadScope,
                                             boundsTransform = boundsTransform,
+                                            animateMotionFrameOfReference = true,
                                         ),
                                 ) {
                                     section.header.invoke()
@@ -626,6 +649,10 @@ private fun FlowOptionReflowItem(
         paddingPx = bringIntoViewPaddingPx,
     )
 
+    val parentOption = remember(state, item.key) {
+        ParentFlowOption(state = state, itemKey = item.key)
+    }
+
     Box(
         modifier = Modifier
             .flowOptionFullWidth(isFullWidth)
@@ -633,6 +660,7 @@ private fun FlowOptionReflowItem(
             .animateBounds(
                 lookaheadScope = lookaheadScope,
                 boundsTransform = boundsTransform,
+                animateMotionFrameOfReference = true,
             )
             .trackCoordinatesOnDemand(bringIntoViewHandle.itemRef)
             .then(
@@ -643,7 +671,9 @@ private fun FlowOptionReflowItem(
                 }
             ),
     ) {
-        item.reflowContent.invoke(itemScope)
+        CompositionLocalProvider(LocalParentFlowOption provides parentOption) {
+            item.reflowContent.invoke(itemScope)
+        }
     }
 }
 
@@ -657,6 +687,9 @@ private fun FlowOptionDrawerTileItem(
     val itemScope = remember(state, item.key) {
         FlowOptionItemScopeImpl(itemKey = item.key, state = state)
     }
+    val parentOption = remember(state, item.key) {
+        ParentFlowOption(state = state, itemKey = item.key)
+    }
     Box(
         modifier = Modifier
             .flowDrawerTile(
@@ -666,9 +699,12 @@ private fun FlowOptionDrawerTileItem(
             .animateBounds(
                 lookaheadScope = lookaheadScope,
                 boundsTransform = boundsTransform,
+                animateMotionFrameOfReference = true,
             ),
     ) {
-        item.drawerTileContent.invoke(itemScope)
+        CompositionLocalProvider(LocalParentFlowOption provides parentOption) {
+            item.drawerTileContent.invoke(itemScope)
+        }
     }
 }
 
@@ -698,6 +734,10 @@ private fun FlowOptionDrawerPanelItem(
         paddingPx = bringIntoViewPaddingPx,
         extraTopPx = { anchorGeometry.topOffsetFromPanelPx.toFloat() },
     )
+
+    val parentOption = remember(state, itemKey) {
+        ParentFlowOption(state = state, itemKey = itemKey)
+    }
 
     AnimatedVisibility(
         visible = isExpanded,
@@ -733,10 +773,20 @@ private fun FlowOptionDrawerPanelItem(
         ),
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
-            panelContent.invoke(itemScope) { anchorGeometry.centerXInPanel }
+            CompositionLocalProvider(LocalParentFlowOption provides parentOption) {
+                panelContent.invoke(itemScope) { anchorGeometry.centerXInPanel }
+            }
         }
     }
 }
+
+@Stable
+private data class ParentFlowOption(
+    val state: FlowOptionsState,
+    val itemKey: Any,
+)
+
+private val LocalParentFlowOption = staticCompositionLocalOf<ParentFlowOption?> { null }
 
 @Stable
 private class BringIntoViewHandle(
