@@ -13,12 +13,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.udevel.flow.options.lib.FlowOptionCard
 import com.udevel.flow.options.lib.FlowOptionDrawerTriggerTile
+import com.udevel.flow.options.lib.FlowOptionToggleTile
 import com.udevel.flow.options.lib.FlowOptions
 import com.udevel.flow.options.lib.FlowOptionsExpansionStyle
 import com.udevel.flow.options.lib.rememberFlowOptionsState
@@ -213,6 +215,127 @@ class FlowOptionComponentsTest {
         assertTrue(
             "Chevron right (${chevronBounds.right}) should stay inside card right (${cardBounds.right})",
             chevronBounds.right <= cardBounds.right + 0.5f,
+        )
+    }
+
+    @Test
+    fun drawerTriggerTileWithLongTitleKeepsBadgeAndChevronInsideBounds() = runComposeUiTest {
+        lateinit var density: Density
+        val longTitle = "Extremely long option title that exceeds the available width of a single flow row"
+        setContent {
+            density = LocalDensity.current
+            MaterialTheme {
+                FlowOptions(
+                    modifier = Modifier.width(320.dp),
+                    state = rememberFlowOptionsState(),
+                    expansionStyle = FlowOptionsExpansionStyle.RowPreservingDrawer,
+                    autoBringIntoView = false,
+                    contentPadding = PaddingValues(16.dp),
+                    scrollable = false,
+                ) {
+                    section(key = "appearance") {
+                        item(key = "long_title") {
+                            FlowOptionDrawerTriggerTile(
+                                title = longTitle,
+                                valueSummary = "System",
+                                icon = Icons.Rounded.DarkMode,
+                                badge = {
+                                    Box(modifier = Modifier.size(10.dp).testTag("drawer_title_badge"))
+                                },
+                                isExpanded = isExpanded,
+                                onToggle = ::toggle,
+                                modifier = Modifier.testTag("long_title_drawer_tile"),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val expectedChevronPx = with(density) { 18.dp.toPx() }
+        val expectedBadgePx = with(density) { 10.dp.toPx() }
+        val tileBounds = onNodeWithTag("long_title_drawer_tile", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val badgeBounds = onNodeWithTag("drawer_title_badge", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val chevronBounds = onNodeWithContentDescription("Expand $longTitle", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+
+        assertTrue(
+            "Badge should keep its full 10.dp width (was ${badgeBounds.width}px)",
+            badgeBounds.width >= expectedBadgePx - 1f,
+        )
+        assertTrue(
+            "Chevron should keep its full 18.dp width (was ${chevronBounds.width}px)",
+            chevronBounds.width >= expectedChevronPx - 1f,
+        )
+        assertTrue(
+            "Badge should stay to the left of chevron",
+            badgeBounds.right <= chevronBounds.left + 0.5f,
+        )
+        assertTrue(
+            "Chevron right (${chevronBounds.right}) should stay inside tile right (${tileBounds.right})",
+            chevronBounds.right <= tileBounds.right + 0.5f,
+        )
+    }
+
+    @Test
+    fun checkedToggleTileWithLongTitleReservesTrailingCheckAndShortTitleStaysCompact() = runComposeUiTest {
+        lateinit var density: Density
+        val longTitle = "Extremely long toggle title that exceeds the available width of a single flow row"
+        setContent {
+            density = LocalDensity.current
+            MaterialTheme {
+                FlowOptions(
+                    modifier = Modifier.width(320.dp),
+                    state = rememberFlowOptionsState(),
+                    expansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
+                    autoBringIntoView = false,
+                    contentPadding = PaddingValues(16.dp),
+                    scrollable = false,
+                ) {
+                    section(key = "appearance") {
+                        item(key = "long_toggle") {
+                            FlowOptionToggleTile(
+                                title = longTitle,
+                                checked = true,
+                                onCheckedChange = {},
+                                icon = Icons.Rounded.DarkMode,
+                                modifier = Modifier.testTag("long_toggle"),
+                            )
+                        }
+                        item(key = "short_toggle") {
+                            FlowOptionToggleTile(
+                                title = "Sound",
+                                checked = true,
+                                onCheckedChange = {},
+                                modifier = Modifier.testTag("short_toggle"),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        val expectedCheckPx = with(density) { 18.dp.toPx() }
+        // 8.dp Row item spacing + 18.dp check circle + 14.dp end padding.
+        val expectedTrailingReservedPx = with(density) { (8.dp + 18.dp + 14.dp).toPx() }
+        val longTileBounds = onNodeWithTag("long_toggle", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val longTitleBounds = onNodeWithText(longTitle, useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val shortTileBounds = onNodeWithTag("short_toggle", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+
+        val trailingReservedPx = longTileBounds.right - longTitleBounds.right
+        assertTrue(
+            "Checked toggle should reserve full trailing check space inside tile " +
+                "(expected >= ${expectedTrailingReservedPx - 1f}px, was ${trailingReservedPx}px)",
+            trailingReservedPx >= expectedTrailingReservedPx - 1f,
+        )
+        assertTrue(
+            "Short checked toggle should stay compact (was ${shortTileBounds.width}px vs full ${longTileBounds.width}px)",
+            shortTileBounds.width < longTileBounds.width - expectedCheckPx,
         )
     }
 }
