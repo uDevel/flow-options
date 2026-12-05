@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -71,6 +72,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -117,8 +119,8 @@ fun FlowOptionsSampleApp(
     initialExpandedKeys: Set<Any> = emptySet(),
     initialExpansionStyle: FlowOptionsExpansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
 ) {
-    var themeMode by remember { mutableStateOf(AppThemeMode.System) }
-    var accentPreset by remember { mutableStateOf(AccentPreset.Indigo) }
+    var themeMode by rememberSaveable { mutableStateOf(AppThemeMode.System) }
+    var accentPreset by rememberSaveable { mutableStateOf(AccentPreset.Indigo) }
 
     FlowOptionsSampleTheme(
         themeMode = themeMode,
@@ -145,12 +147,13 @@ fun FlowOptionsSampleScreen(
     initialExpandedKeys: Set<Any> = emptySet(),
     initialExpansionStyle: FlowOptionsExpansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
 ) {
-    var expansionMode by remember { mutableStateOf(FlowOptionsExpansionMode.Single) }
-    var expansionStyle by remember { mutableStateOf(initialExpansionStyle) }
+    var expansionMode by rememberSaveable { mutableStateOf(FlowOptionsExpansionMode.Single) }
+    var expansionStyle by rememberSaveable { mutableStateOf(initialExpansionStyle) }
     val flowOptionsState = rememberFlowOptionsState(
         initialExpandedKeys = initialExpandedKeys,
         expansionMode = expansionMode,
     )
+    val scrollState = rememberScrollState()
 
     // Appearance state
     var textScale by remember { mutableFloatStateOf(1.0f) }
@@ -198,6 +201,9 @@ fun FlowOptionsSampleScreen(
         logLevel = LogLevel.Info
         crashReports = true
         flowOptionsState.collapseAll()
+        coroutineScope.launch {
+            scrollState.animateScrollTo(0)
+        }
         coroutineScope.launch {
             snackbarHostState.showSnackbar("Preferences restored to defaults")
         }
@@ -311,6 +317,7 @@ fun FlowOptionsSampleScreen(
             FlowOptions(
                 state = flowOptionsState,
                 expansionStyle = expansionStyle,
+                scrollState = scrollState,
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(
                     start = 16.dp,

@@ -396,14 +396,7 @@ private data class OnDemandCoordinatesElement(
 private fun Modifier.trackCoordinatesOnDemand(ref: OnDemandCoordinatesRef): Modifier =
     this then OnDemandCoordinatesElement(ref)
 
-/**
- * A preferences / options container organized into sections with headers, where option items are
- * laid out in a wrapping flow and expand smoothly to full width (with dynamic height) when tapped.
- *
- * Supports both [FlowOptionsExpansionStyle.InOrderReflow] (Model A) and
- * [FlowOptionsExpansionStyle.RowPreservingDrawer] (Model C), with continuous frame-synced
- * auto bring-into-view when an item expands near the edge of the viewport.
- */
+/** Displays options in a wrapping flow, with an internal scroll state when [scrollable] is `true`. */
 @Composable
 fun FlowOptions(
     modifier: Modifier = Modifier,
@@ -422,17 +415,76 @@ fun FlowOptions(
     scrollable: Boolean = true,
     content: FlowOptionsScope.() -> Unit,
 ) {
+    FlowOptions(
+        modifier = modifier,
+        state = state,
+        expansionStyle = expansionStyle,
+        autoBringIntoView = autoBringIntoView,
+        bringIntoViewPadding = bringIntoViewPadding,
+        contentPadding = contentPadding,
+        sectionSpacing = sectionSpacing,
+        headerSpacing = headerSpacing,
+        itemHorizontalSpacing = itemHorizontalSpacing,
+        itemVerticalSpacing = itemVerticalSpacing,
+        drawerTopSpacing = drawerTopSpacing,
+        itemVerticalAlignment = itemVerticalAlignment,
+        boundsTransform = boundsTransform,
+        scrollable = scrollable,
+        scrollState = null,
+        content = content,
+    )
+}
+
+/**
+ * A preferences / options container organized into sections with headers, where option items are
+ * laid out in a wrapping flow and expand smoothly to full width (with dynamic height) when tapped.
+ *
+ * Supports both [FlowOptionsExpansionStyle.InOrderReflow] (Model A) and
+ * [FlowOptionsExpansionStyle.RowPreservingDrawer] (Model C), with continuous frame-synced
+ * auto bring-into-view when an item expands near the edge of the viewport.
+ *
+ * @param scrollState Optional [ScrollState] used when [scrollable] is `true`, allowing callers to
+ *   observe scroll position or programmatically scroll the container (while keeping continuous
+ *   frame-synced auto bring-into-view). When `null` and [scrollable] is `true`, an internal
+ *   saveable [ScrollState] is remembered automatically. Ignored when [scrollable] is `false`.
+ * @param scrollable Whether [FlowOptions] manages its own vertical scrolling. Set to `false` when
+ *   embedding inside an external scrollable container such as a `LazyColumn` or parent
+ *   `verticalScroll` column.
+ */
+@Composable
+fun FlowOptions(
+    modifier: Modifier = Modifier,
+    state: FlowOptionsState = rememberFlowOptionsState(),
+    expansionStyle: FlowOptionsExpansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
+    autoBringIntoView: Boolean = true,
+    bringIntoViewPadding: Dp = FlowOptionsDefaults.BringIntoViewPadding,
+    contentPadding: PaddingValues = PaddingValues(16.dp),
+    sectionSpacing: Dp = FlowOptionsDefaults.SectionSpacing,
+    headerSpacing: Dp = FlowOptionsDefaults.HeaderSpacing,
+    itemHorizontalSpacing: Dp = FlowOptionsDefaults.ItemHorizontalSpacing,
+    itemVerticalSpacing: Dp = FlowOptionsDefaults.ItemVerticalSpacing,
+    drawerTopSpacing: Dp = FlowOptionsDefaults.DrawerTopSpacing,
+    itemVerticalAlignment: Alignment.Vertical = Alignment.CenterVertically,
+    boundsTransform: BoundsTransform = FlowOptionsDefaults.BoundsTransform,
+    scrollable: Boolean = true,
+    scrollState: ScrollState?,
+    content: FlowOptionsScope.() -> Unit,
+) {
     val sections = FlowOptionsScopeImpl().apply(content).sections
     val density = LocalDensity.current
     val bringIntoViewPaddingPx = with(density) { bringIntoViewPadding.toPx() }
 
-    val internalScrollState = if (scrollable) rememberScrollState() else null
+    val resolvedScrollState = if (scrollable) {
+        scrollState ?: rememberScrollState()
+    } else {
+        null
+    }
     val viewportRef = remember { OnDemandCoordinatesRef() }
 
-    val scrollModifier = if (internalScrollState != null) {
+    val scrollModifier = if (resolvedScrollState != null) {
         Modifier
             .trackCoordinatesOnDemand(viewportRef)
-            .verticalScroll(internalScrollState)
+            .verticalScroll(resolvedScrollState)
     } else {
         Modifier
     }
@@ -484,7 +536,7 @@ fun FlowOptions(
                                                     lookaheadScope = this@LookaheadScope,
                                                     boundsTransform = boundsTransform,
                                                     autoBringIntoView = autoBringIntoView,
-                                                    scrollState = internalScrollState,
+                                                    scrollState = resolvedScrollState,
                                                     viewportRef = viewportRef,
                                                     bringIntoViewPaddingPx = bringIntoViewPaddingPx,
                                                 )
@@ -522,7 +574,7 @@ fun FlowOptions(
                                                             panelContent = panelContent,
                                                             state = state,
                                                             autoBringIntoView = autoBringIntoView,
-                                                            scrollState = internalScrollState,
+                                                            scrollState = resolvedScrollState,
                                                             viewportRef = viewportRef,
                                                             bringIntoViewPaddingPx = bringIntoViewPaddingPx,
                                                         )

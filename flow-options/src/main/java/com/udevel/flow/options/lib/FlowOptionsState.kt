@@ -1,12 +1,15 @@
 package com.udevel.flow.options.lib
 
+import android.os.Parcel
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 
 /**
@@ -83,9 +86,16 @@ class FlowOptionsState(
 
     fun expand(key: Any) {
         val currentKeys = _expandedKeys
-        _expandedKeys = when (_expansionMode) {
-            FlowOptionsExpansionMode.Single -> setOf(key)
-            FlowOptionsExpansionMode.Multiple -> currentKeys + key
+        when (_expansionMode) {
+            FlowOptionsExpansionMode.Single -> {
+                if (currentKeys.size == 1 && key in currentKeys) return
+                _expandedKeys = setOf(key)
+            }
+
+            FlowOptionsExpansionMode.Multiple -> {
+                if (key in currentKeys) return
+                _expandedKeys = currentKeys + key
+            }
         }
     }
 
@@ -101,21 +111,88 @@ class FlowOptionsState(
             _expandedKeys = emptySet()
         }
     }
+
+    companion object {
+        /**
+         * Default [Saver] for [FlowOptionsState]. Persists [expansionMode] and every expanded key
+         * that is accepted by the active `SaveableStateRegistry` and can be written to an Android
+         * parcel. Keys should compare equal to their restored copies.
+         */
+        val Saver: Saver<FlowOptionsState, Any> = listSaver(
+            save = { state ->
+                buildList {
+                    add(state.expansionMode.ordinal)
+                    state.expandedKeys.forEach { key ->
+                        if (canBeSaved(key) && canWriteKeyToParcel(key)) {
+                            add(key)
+                        }
+                    }
+                }
+            },
+            restore = { saved ->
+                val modeOrdinal = (saved.firstOrNull() as? Int)
+                    ?.coerceIn(0, FlowOptionsExpansionMode.entries.lastIndex)
+                    ?: FlowOptionsExpansionMode.Single.ordinal
+                val mode = FlowOptionsExpansionMode.entries[modeOrdinal]
+                val restoredKeys: Set<Any> = if (saved.size > 1) {
+                    LinkedHashSet<Any>(saved.size - 1).apply {
+                        for (i in 1 until saved.size) {
+                            add(saved[i])
+                        }
+                    }
+                } else {
+                    emptySet()
+                }
+                FlowOptionsState(
+                    initialExpandedKeys = restoredKeys,
+                    initialExpansionMode = mode,
+                )
+            },
+        )
+    }
 }
 
+private fun canWriteKeyToParcel(key: Any): Boolean {
+    // Scalar keys are safe after the registry check. Containers and custom classes can pass it
+    // even when a nested value cannot be serialized.
+    when (key) {
+        is String, is Boolean, is Byte, is Short, is Int, is Long,
+        is Float, is Double, is Char, is Enum<*> -> return true
+    }
+    val parcel = Parcel.obtain()
+    return try {
+        parcel.writeValue(key)
+        !parcel.hasFileDescriptors()
+    } catch (_: RuntimeException) {
+        false
+    } finally {
+        parcel.recycle()
+    }
+}
+
+/**
+ * Creates and remembers a [FlowOptionsState] that survives configuration changes (such as folding,
+ * unfolding, or screen rotation) and process death via [rememberSaveable].
+ *
+ * Expanded keys supported by [FlowOptionsState.Saver] are restored automatically.
+ *
+ * @param expansionMode The caller-controlled mode, applied even when restoring. When `null`, the
+ *   state starts in [FlowOptionsExpansionMode.Single] on first use and retains its own mode across
+ *   recreation. Set [FlowOptionsState.expansionMode] to change that mode directly.
+ */
 @Composable
 fun rememberFlowOptionsState(
     initialExpandedKeys: Set<Any> = emptySet(),
-    expansionMode: FlowOptionsExpansionMode = FlowOptionsExpansionMode.Single,
+    expansionMode: FlowOptionsExpansionMode? = null,
 ): FlowOptionsState {
-    val state = remember {
+    val state = rememberSaveable(saver = FlowOptionsState.Saver) {
         FlowOptionsState(
             initialExpandedKeys = initialExpandedKeys,
-            initialExpansionMode = expansionMode,
+            initialExpansionMode = expansionMode ?: FlowOptionsExpansionMode.Single,
         )
     }
-    SideEffect {
-        state.expansionMode = expansionMode
+    if (expansionMode != null) {
+        SideEffect { state.expansionMode = expansionMode }
     }
     return state
 }
