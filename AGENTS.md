@@ -2,6 +2,10 @@
 
 Make repository changes on a separate branch and use a pull request to merge them into `main`. This applies to every change, including workflow edits and urgent fixes. Direct commits, pushes, and file edits on `main` through the GitHub UI or API are prohibited.
 
+# Pull Request Reviews
+
+After pushing fixes that address pull request review comments, reply to each addressed review thread summarizing the fix (referencing the commit when applicable) and resolve the thread when fully addressed.
+
 # Project Architecture & Code Quality Rules
 
 ## Core Architecture
