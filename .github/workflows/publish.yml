@@ -1,0 +1,84 @@
+name: Publish to Maven Central
+
+on:
+  release:
+    types: [ published ]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to publish (e.g. 0.1.0 or 0.1.0-SNAPSHOT)"
+        required: true
+        type: string
+      automatic_release:
+        description: "Automatically release after Maven Central validation (ignored for -SNAPSHOT)"
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: publish-maven-central
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish Library
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: jetbrains
+          java-version: 25
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Resolve publish version and task
+        id: version
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_AUTO_RELEASE: ${{ inputs.automatic_release }}
+        run: |
+          if [ "$EVENT_NAME" = "release" ]; then
+            RAW_VERSION="$RELEASE_TAG"
+            AUTO_RELEASE="true"
+          else
+            RAW_VERSION="$INPUT_VERSION"
+            AUTO_RELEASE="$INPUT_AUTO_RELEASE"
+          fi
+
+          VERSION="${RAW_VERSION#v}"
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid version: '$VERSION' (derived from '$RAW_VERSION')"
+            exit 1
+          fi
+
+          if [[ "$VERSION" == *-SNAPSHOT ]] || [ "$AUTO_RELEASE" != "true" ]; then
+            PUBLISH_TASK=":flow-options:publishToMavenCentral"
+          else
+            PUBLISH_TASK=":flow-options:publishAndReleaseToMavenCentral"
+          fi
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "publish_task=$PUBLISH_TASK" >> "$GITHUB_OUTPUT"
+          echo "Publishing io.github.udevel:flow-options:$VERSION using $PUBLISH_TASK"
+
+      - name: Run library unit tests
+        run: ./gradlew :flow-options:testDebugUnitTest --stacktrace
+
+      - name: Publish to Maven Central
+        env:
+          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNING_KEY }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_PASSWORD }}
+        run: ./gradlew "${{ steps.version.outputs.publish_task }}" -PVERSION_NAME="${{ steps.version.outputs.version }}" --stacktrace
