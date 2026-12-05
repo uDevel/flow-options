@@ -1,15 +1,26 @@
 package com.udevel.flow.options.lib
 
 import androidx.collection.MutableObjectLongMap
+import androidx.compose.animation.BoundsTransform
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector4D
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.ApproachLayoutModifierNode
+import androidx.compose.ui.layout.ApproachMeasureScope
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.ParentDataModifierNode
@@ -17,6 +28,7 @@ import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEach
@@ -24,6 +36,10 @@ import androidx.compose.ui.util.fastForEachIndexed
 import androidx.compose.ui.util.packInts
 import androidx.compose.ui.util.unpackInt1
 import androidx.compose.ui.util.unpackInt2
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 // ── Parent data for Model A (InOrderReflow) ──────────────────────────────────────────────────────────
 
@@ -155,6 +171,129 @@ private class OrderedDrawer(
     var anchorTop = 0
 }
 
+private class FlowLookaheadPositions {
+    var hasLookahead = false
+    var itemCount = 0
+    var maxWidth = 0
+    var layoutWidth = 0
+    var layoutHeight = 0
+    var x = IntArray(0)
+    var y = IntArray(0)
+
+    fun prepare(count: Int, maxWidth: Int, layoutWidth: Int, layoutHeight: Int) {
+        if (x.size < count) {
+            x = IntArray(count)
+            y = IntArray(count)
+        }
+        itemCount = count
+        this.maxWidth = maxWidth
+        this.layoutWidth = layoutWidth
+        this.layoutHeight = layoutHeight
+        hasLookahead = true
+    }
+}
+
+private class FlowApproachHeightNode(
+    var boundsTransform: BoundsTransform,
+) : Modifier.Node(), ApproachLayoutModifierNode {
+    private var animatable: Animatable<Rect, AnimationVector4D>? = null
+    private var animationJob: Job? = null
+    private var currentHeight = -1f
+    private var targetHeight = -1
+    private var targetWidth = -1
+    private var isPending = false
+
+    override fun onDetach() {
+        animationJob?.cancel()
+        animationJob = null
+        animatable = null
+        currentHeight = -1f
+        targetHeight = -1
+        targetWidth = -1
+        isPending = false
+    }
+
+    override fun isMeasurementApproachInProgress(lookaheadSize: IntSize): Boolean {
+        val newHeight = lookaheadSize.height
+        val newWidth = lookaheadSize.width
+        if (targetHeight < 0) {
+            currentHeight = newHeight.toFloat()
+            targetHeight = newHeight
+            targetWidth = newWidth
+            return false
+        }
+        if (targetWidth != newWidth) {
+            animationJob?.cancel()
+            animationJob = null
+            animatable = null
+            isPending = false
+            currentHeight = newHeight.toFloat()
+            targetHeight = newHeight
+            targetWidth = newWidth
+            return false
+        }
+        if (newHeight != targetHeight) {
+            isPending = true
+            targetHeight = newHeight
+        }
+        return isPending || (animatable?.isRunning == true)
+    }
+
+    override fun ApproachMeasureScope.approachMeasure(
+        measurable: Measurable,
+        constraints: Constraints,
+    ): MeasureResult {
+        val placeable = measurable.measure(constraints)
+        val desiredHeight = lookaheadSize.height
+        val widthFloat = lookaheadSize.width.toFloat()
+
+        if (isPending) {
+            isPending = false
+            val startHeight = animatable?.value?.height ?: currentHeight
+            val initialRect = Rect(0f, 0f, widthFloat, startHeight)
+            val targetRect = Rect(0f, 0f, widthFloat, desiredHeight.toFloat())
+            val activeAnim = animatable ?: Animatable(
+                initialValue = initialRect,
+                typeConverter = Rect.VectorConverter,
+                visibilityThreshold = Rect.VisibilityThreshold,
+            ).also { animatable = it }
+            animationJob = coroutineScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                activeAnim.animateTo(
+                    targetValue = targetRect,
+                    animationSpec = boundsTransform.createAnimationSpec(initialRect, targetRect),
+                )
+            }
+        }
+
+        val activeHeight = animatable?.value?.height ?: desiredHeight.toFloat()
+        currentHeight = activeHeight
+        val animatedHeight = activeHeight.roundToInt()
+            .coerceIn(constraints.minHeight, constraints.maxHeight)
+
+        return layout(placeable.width, animatedHeight) {
+            placeable.place(0, 0)
+        }
+    }
+}
+
+private data class FlowApproachHeightElement(
+    val boundsTransform: BoundsTransform,
+) : ModifierNodeElement<FlowApproachHeightNode>() {
+    override fun create(): FlowApproachHeightNode = FlowApproachHeightNode(boundsTransform)
+
+    override fun update(node: FlowApproachHeightNode) {
+        node.boundsTransform = boundsTransform
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "flowApproachHeight"
+        properties["boundsTransform"] = boundsTransform
+    }
+}
+
+internal fun Modifier.animateFlowApproachHeight(boundsTransform: BoundsTransform): Modifier =
+    this then FlowApproachHeightElement(boundsTransform)
+
 /**
  * Model A layout: compact items wrap horizontally across rows, while any item marked with
  * [flowOptionFullWidth] breaks onto its own full-width row and expands to fit its intrinsic height.
@@ -167,6 +306,8 @@ fun FlowOptionsFlowLayout(
     verticalAlignment: Alignment.Vertical = Alignment.CenterVertically,
     content: @Composable () -> Unit,
 ) {
+    val lookaheadPositions = remember { FlowLookaheadPositions() }
+
     Layout(
         content = content,
         modifier = modifier,
@@ -193,81 +334,155 @@ fun FlowOptionsFlowLayout(
             itemConstraints
         }
 
-        val lines = ArrayList<FlowRowLine>(measurables.size)
-        var currentLine = FlowRowLine()
-
-        fun commitCurrentLine() {
-            if (currentLine.placeables.isNotEmpty()) {
-                lines.add(currentLine)
-                currentLine = FlowRowLine()
+        if (!isLookingAhead &&
+            lookaheadPositions.hasLookahead &&
+            lookaheadPositions.itemCount == measurables.size &&
+            lookaheadPositions.maxWidth == maxWidth
+        ) {
+            // Keep approach placements locked to the lookahead layout so stationary siblings
+            // (whose animateBounds is idle) are not transiently shifted by a shrinking item
+            // rejoining their row with an in-flight animated height.
+            val placeables = ArrayList<Placeable>(measurables.size)
+            var maxBottom = 0
+            measurables.fastForEachIndexed { index, measurable ->
+                val parentData = measurable.parentData as? FlowOptionParentData
+                val isFullWidth = parentData?.fullWidth == true
+                val placeable = measurable.measure(if (isFullWidth) fullWidthConstraints else itemConstraints)
+                placeables.add(placeable)
+                val bottom = lookaheadPositions.y[index] + placeable.height
+                if (bottom > maxBottom) maxBottom = bottom
             }
-        }
 
-        measurables.fastForEach { measurable ->
-            val parentData = measurable.parentData as? FlowOptionParentData
-            val isFullWidth = parentData?.fullWidth == true
-
-            if (isFullWidth) {
-                commitCurrentLine()
-                val placeable = measurable.measure(fullWidthConstraints)
-                lines.add(
-                    FlowRowLine(
-                        placeables = mutableListOf(placeable),
-                        width = placeable.width,
-                        height = placeable.height,
-                    )
-                )
+            val layoutWidth = if (hasBoundedWidth) {
+                maxWidth
             } else {
-                val placeable = measurable.measure(itemConstraints)
-                val projectedWidth = if (currentLine.placeables.isEmpty()) {
-                    placeable.width
-                } else {
-                    currentLine.width + horizontalSpacingPx + placeable.width
-                }
-
-                if (hasBoundedWidth && currentLine.placeables.isNotEmpty() && projectedWidth > maxWidth) {
-                    commitCurrentLine()
-                }
-
-                if (currentLine.placeables.isEmpty()) {
-                    currentLine.width = placeable.width
-                } else {
-                    currentLine.width += horizontalSpacingPx + placeable.width
-                }
-                currentLine.height = maxOf(currentLine.height, placeable.height)
-                currentLine.placeables.add(placeable)
+                lookaheadPositions.layoutWidth.coerceIn(constraints.minWidth, constraints.maxWidth)
             }
-        }
-        commitCurrentLine()
+            val layoutHeight = maxOf(lookaheadPositions.layoutHeight, maxBottom)
+                .coerceIn(constraints.minHeight, constraints.maxHeight)
 
-        var totalHeight = 0
-        var maxRowWidth = 0
-        lines.fastForEachIndexed { index, line ->
-            totalHeight += line.height
-            if (index > 0) totalHeight += verticalSpacingPx
-            if (line.width > maxRowWidth) maxRowWidth = line.width
-        }
-
-        val layoutWidth = if (hasBoundedWidth) {
-            maxWidth
-        } else {
-            maxRowWidth.coerceIn(constraints.minWidth, constraints.maxWidth)
-        }
-        val layoutHeight = totalHeight.coerceIn(constraints.minHeight, constraints.maxHeight)
-
-        layout(layoutWidth, layoutHeight) {
-            var y = 0
-            lines.fastForEach { line ->
-                var x = 0
-                line.placeables.fastForEach { placeable ->
-                    val yOffset = verticalAlignment.align(
-                        size = placeable.height,
-                        space = line.height,
+            layout(layoutWidth, layoutHeight) {
+                placeables.fastForEachIndexed { index, placeable ->
+                    placeable.placeRelative(
+                        x = lookaheadPositions.x[index],
+                        y = lookaheadPositions.y[index],
                     )
-                    placeable.placeRelative(x = x, y = y + yOffset)
-                    x += placeable.width + horizontalSpacingPx
                 }
-                y += line.height + verticalSpacingPx
+            }
+        } else {
+            val lines = ArrayList<FlowRowLine>(measurables.size)
+            var currentLine = FlowRowLine()
+
+            fun commitCurrentLine() {
+                if (currentLine.placeables.isNotEmpty()) {
+                    lines.add(currentLine)
+                    currentLine = FlowRowLine()
+                }
+            }
+
+            measurables.fastForEach { measurable ->
+                val parentData = measurable.parentData as? FlowOptionParentData
+                val isFullWidth = parentData?.fullWidth == true
+
+                if (isFullWidth) {
+                    commitCurrentLine()
+                    val placeable = measurable.measure(fullWidthConstraints)
+                    lines.add(
+                        FlowRowLine(
+                            placeables = mutableListOf(placeable),
+                            width = placeable.width,
+                            height = placeable.height,
+                        )
+                    )
+                } else {
+                    val placeable = measurable.measure(itemConstraints)
+                    val projectedWidth = if (currentLine.placeables.isEmpty()) {
+                        placeable.width
+                    } else {
+                        currentLine.width + horizontalSpacingPx + placeable.width
+                    }
+
+                    if (hasBoundedWidth && currentLine.placeables.isNotEmpty() && projectedWidth > maxWidth) {
+                        commitCurrentLine()
+                    }
+
+                    if (currentLine.placeables.isEmpty()) {
+                        currentLine.width = placeable.width
+                    } else {
+                        currentLine.width += horizontalSpacingPx + placeable.width
+                    }
+                    currentLine.height = maxOf(currentLine.height, placeable.height)
+                    currentLine.placeables.add(placeable)
+                }
+            }
+            commitCurrentLine()
+
+            var totalHeight = 0
+            var maxRowWidth = 0
+            lines.fastForEachIndexed { index, line ->
+                totalHeight += line.height
+                if (index > 0) totalHeight += verticalSpacingPx
+                if (line.width > maxRowWidth) maxRowWidth = line.width
+            }
+
+            val layoutWidth = if (hasBoundedWidth) {
+                maxWidth
+            } else {
+                maxRowWidth.coerceIn(constraints.minWidth, constraints.maxWidth)
+            }
+            val layoutHeight = totalHeight.coerceIn(constraints.minHeight, constraints.maxHeight)
+
+            if (isLookingAhead) {
+                lookaheadPositions.prepare(
+                    count = measurables.size,
+                    maxWidth = maxWidth,
+                    layoutWidth = layoutWidth,
+                    layoutHeight = layoutHeight,
+                )
+                var y = 0
+                var itemIndex = 0
+                lines.fastForEach { line ->
+                    var x = 0
+                    line.placeables.fastForEach { placeable ->
+                        val yOffset = verticalAlignment.align(
+                            size = placeable.height,
+                            space = line.height,
+                        )
+                        lookaheadPositions.x[itemIndex] = x
+                        lookaheadPositions.y[itemIndex] = y + yOffset
+                        itemIndex++
+                        x += placeable.width + horizontalSpacingPx
+                    }
+                    y += line.height + verticalSpacingPx
+                }
+                layout(layoutWidth, layoutHeight) {
+                    var idx = 0
+                    lines.fastForEach { line ->
+                        line.placeables.fastForEach { placeable ->
+                            placeable.placeRelative(
+                                x = lookaheadPositions.x[idx],
+                                y = lookaheadPositions.y[idx],
+                            )
+                            idx++
+                        }
+                    }
+                }
+            } else {
+                layout(layoutWidth, layoutHeight) {
+                    var y = 0
+                    lines.fastForEach { line ->
+                        var x = 0
+                        line.placeables.fastForEach { placeable ->
+                            val yOffset = verticalAlignment.align(
+                                size = placeable.height,
+                                space = line.height,
+                            )
+                            placeable.placeRelative(x = x, y = y + yOffset)
+                            x += placeable.width + horizontalSpacingPx
+                        }
+                        y += line.height + verticalSpacingPx
+                    }
+                }
             }
         }
     }

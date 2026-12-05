@@ -523,7 +523,9 @@ fun FlowOptions(
                             when (expansionStyle) {
                                 FlowOptionsExpansionStyle.InOrderReflow -> {
                                     FlowOptionsFlowLayout(
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .animateFlowApproachHeight(boundsTransform),
                                         horizontalSpacing = itemHorizontalSpacing,
                                         verticalSpacing = itemVerticalSpacing,
                                         verticalAlignment = itemVerticalAlignment,
