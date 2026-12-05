@@ -203,6 +203,8 @@ fun FlowOptionsSampleScreen(
         flowOptionsState.collapseAll()
         coroutineScope.launch {
             scrollState.animateScrollTo(0)
+        }
+        coroutineScope.launch {
             snackbarHostState.showSnackbar("Preferences restored to defaults")
         }
     }

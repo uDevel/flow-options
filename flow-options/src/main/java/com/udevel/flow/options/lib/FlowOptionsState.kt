@@ -1,5 +1,6 @@
 package com.udevel.flow.options.lib
 
+import android.os.Parcel
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
@@ -114,15 +115,15 @@ class FlowOptionsState(
     companion object {
         /**
          * Default [Saver] for [FlowOptionsState]. Persists [expansionMode] and every expanded key
-         * that can be stored in the active `SaveableStateRegistry` (such as `String`, primitives,
-         * enums, `Parcelable`, or `Serializable`), while safely skipping non-saveable custom keys.
+         * that is accepted by the active `SaveableStateRegistry` and can be written to an Android
+         * parcel. Keys should compare equal to their restored copies.
          */
         val Saver: Saver<FlowOptionsState, Any> = listSaver(
             save = { state ->
                 buildList {
                     add(state.expansionMode.ordinal)
                     state.expandedKeys.forEach { key ->
-                        if (canBeSaved(key)) {
+                        if (canBeSaved(key) && canWriteKeyToParcel(key)) {
                             add(key)
                         }
                     }
@@ -151,26 +152,47 @@ class FlowOptionsState(
     }
 }
 
+private fun canWriteKeyToParcel(key: Any): Boolean {
+    // Scalar keys are safe after the registry check. Containers and custom classes can pass it
+    // even when a nested value cannot be serialized.
+    when (key) {
+        is String, is Boolean, is Byte, is Short, is Int, is Long,
+        is Float, is Double, is Char, is Enum<*> -> return true
+    }
+    val parcel = Parcel.obtain()
+    return try {
+        parcel.writeValue(key)
+        !parcel.hasFileDescriptors()
+    } catch (_: RuntimeException) {
+        false
+    } finally {
+        parcel.recycle()
+    }
+}
+
 /**
  * Creates and remembers a [FlowOptionsState] that survives configuration changes (such as folding,
  * unfolding, or screen rotation) and process death via [rememberSaveable].
  *
- * Expanded keys that are compatible with Android's `Bundle` / `SaveableStateRegistry` (e.g.
- * `String`, `Int`, enums, `Parcelable`) are restored automatically.
+ * Expanded keys supported by [FlowOptionsState.Saver] are restored automatically.
+ *
+ * @param expansionMode The caller-controlled mode, applied even when restoring. When `null`, the
+ *   state starts in [FlowOptionsExpansionMode.Single] on first use and retains its own mode across
+ *   recreation. Set [FlowOptionsState.expansionMode] to change that mode directly.
  */
 @Composable
 fun rememberFlowOptionsState(
     initialExpandedKeys: Set<Any> = emptySet(),
-    expansionMode: FlowOptionsExpansionMode = FlowOptionsExpansionMode.Single,
+    expansionMode: FlowOptionsExpansionMode? = null,
 ): FlowOptionsState {
     val state = rememberSaveable(saver = FlowOptionsState.Saver) {
         FlowOptionsState(
             initialExpandedKeys = initialExpandedKeys,
-            initialExpansionMode = expansionMode,
+            initialExpansionMode = expansionMode ?: FlowOptionsExpansionMode.Single,
         )
     }
-    SideEffect {
-        state.expansionMode = expansionMode
+    if (expansionMode != null) {
+        SideEffect { state.expansionMode = expansionMode }
     }
     return state
 }

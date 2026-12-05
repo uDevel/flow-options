@@ -396,6 +396,45 @@ private data class OnDemandCoordinatesElement(
 private fun Modifier.trackCoordinatesOnDemand(ref: OnDemandCoordinatesRef): Modifier =
     this then OnDemandCoordinatesElement(ref)
 
+/** Displays options in a wrapping flow, with an internal scroll state when [scrollable] is `true`. */
+@Composable
+fun FlowOptions(
+    modifier: Modifier = Modifier,
+    state: FlowOptionsState = rememberFlowOptionsState(),
+    expansionStyle: FlowOptionsExpansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
+    autoBringIntoView: Boolean = true,
+    bringIntoViewPadding: Dp = FlowOptionsDefaults.BringIntoViewPadding,
+    contentPadding: PaddingValues = PaddingValues(16.dp),
+    sectionSpacing: Dp = FlowOptionsDefaults.SectionSpacing,
+    headerSpacing: Dp = FlowOptionsDefaults.HeaderSpacing,
+    itemHorizontalSpacing: Dp = FlowOptionsDefaults.ItemHorizontalSpacing,
+    itemVerticalSpacing: Dp = FlowOptionsDefaults.ItemVerticalSpacing,
+    drawerTopSpacing: Dp = FlowOptionsDefaults.DrawerTopSpacing,
+    itemVerticalAlignment: Alignment.Vertical = Alignment.CenterVertically,
+    boundsTransform: BoundsTransform = FlowOptionsDefaults.BoundsTransform,
+    scrollable: Boolean = true,
+    content: FlowOptionsScope.() -> Unit,
+) {
+    FlowOptions(
+        modifier = modifier,
+        state = state,
+        expansionStyle = expansionStyle,
+        autoBringIntoView = autoBringIntoView,
+        bringIntoViewPadding = bringIntoViewPadding,
+        contentPadding = contentPadding,
+        sectionSpacing = sectionSpacing,
+        headerSpacing = headerSpacing,
+        itemHorizontalSpacing = itemHorizontalSpacing,
+        itemVerticalSpacing = itemVerticalSpacing,
+        drawerTopSpacing = drawerTopSpacing,
+        itemVerticalAlignment = itemVerticalAlignment,
+        boundsTransform = boundsTransform,
+        scrollable = scrollable,
+        scrollState = null,
+        content = content,
+    )
+}
+
 /**
  * A preferences / options container organized into sections with headers, where option items are
  * laid out in a wrapping flow and expand smoothly to full width (with dynamic height) when tapped.
@@ -427,8 +466,8 @@ fun FlowOptions(
     drawerTopSpacing: Dp = FlowOptionsDefaults.DrawerTopSpacing,
     itemVerticalAlignment: Alignment.Vertical = Alignment.CenterVertically,
     boundsTransform: BoundsTransform = FlowOptionsDefaults.BoundsTransform,
-    scrollState: ScrollState? = null,
     scrollable: Boolean = true,
+    scrollState: ScrollState?,
     content: FlowOptionsScope.() -> Unit,
 ) {
     val sections = FlowOptionsScopeImpl().apply(content).sections
