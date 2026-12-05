@@ -15,10 +15,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -34,6 +36,7 @@ import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.udevel.flow.options.lib.FlowOptionCard
 import com.udevel.flow.options.lib.FlowOptionDrawerTriggerTile
@@ -697,22 +700,25 @@ class FlowOptionComponentsTest {
         val cards = onAllNodesWithTag("section_card", useUnmergedTree = true).fetchSemanticsNodes()
         assertEquals("Expected one card per section", 2, cards.size)
 
-        val firstCardBounds = cards[0].boundsInRoot
-        val secondCardBounds = cards[1].boundsInRoot
+        val firstCardBounds = cards[0].unclippedBoundsInRoot()
+        val secondCardBounds = cards[1].unclippedBoundsInRoot()
         val alphaBounds = onNodeWithTag("tile_alpha", useUnmergedTree = true)
-            .fetchSemanticsNode().boundsInRoot
+            .fetchSemanticsNode().unclippedBoundsInRoot()
         val secondHeaderBounds = onNodeWithText("Second", useUnmergedTree = true)
-            .fetchSemanticsNode().boundsInRoot
+            .fetchSemanticsNode().unclippedBoundsInRoot()
 
         assertTrue(
-            "Alpha tile should sit inside first section card",
+            "Alpha tile ($alphaBounds) should sit inside first section card ($firstCardBounds)",
             alphaBounds.left >= firstCardBounds.left &&
                 alphaBounds.right <= firstCardBounds.right &&
+                alphaBounds.top >= firstCardBounds.top &&
                 alphaBounds.bottom <= firstCardBounds.bottom,
         )
         assertTrue(
-            "Second header should sit inside second section card",
-            secondHeaderBounds.top >= secondCardBounds.top &&
+            "Second header ($secondHeaderBounds) should sit inside second section card ($secondCardBounds)",
+            secondHeaderBounds.left >= secondCardBounds.left &&
+                secondHeaderBounds.right <= secondCardBounds.right &&
+                secondHeaderBounds.top >= secondCardBounds.top &&
                 secondHeaderBounds.bottom <= secondCardBounds.bottom,
         )
 
@@ -763,4 +769,7 @@ class FlowOptionComponentsTest {
         runOnIdle { sectionStyle = FlowOptionsSectionStyle.Divider }
         onNodeWithTag("draft_value").assert(hasText("Unsaved Edit"))
     }
+
+    private fun SemanticsNode.unclippedBoundsInRoot(): Rect =
+        Rect(positionInRoot, size.toSize())
 }

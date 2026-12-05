@@ -28,20 +28,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.udevel.flow.options.lib.FlowOptionCard
@@ -1119,59 +1125,104 @@ class FlowOptionsReflowTest {
                 }
             }
 
-            fun fetchCards() = onAllNodesWithTag("section_card", useUnmergedTree = true)
-                .fetchSemanticsNodes()
-                .sortedBy { it.boundsInRoot.top }
-                .map { it.boundsInRoot }
+            fun SemanticsNode.collectMatching(
+                out: MutableList<SemanticsNode> = mutableListOf(),
+                predicate: (SemanticsNode) -> Boolean,
+            ): List<SemanticsNode> {
+                if (predicate(this)) out.add(this)
+                children.forEach { it.collectMatching(out, predicate) }
+                return out
+            }
+
+            fun SemanticsNode.requireByTag(tag: String): Rect =
+                collectMatching { it.config.getOrNull(SemanticsProperties.TestTag) == tag }
+                    .single()
+                    .unclippedBoundsInRoot()
+
+            fun SemanticsNode.requireClickableTile(title: String): Rect =
+                collectMatching { node ->
+                    SemanticsActions.OnClick in node.config &&
+                        node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == title } == true
+                }.single().unclippedBoundsInRoot()
+
+            fun fetchSnapshot(): SemanticsNode = onRoot().fetchSemanticsNode()
+
+            fun fetchCards(root: SemanticsNode = fetchSnapshot()): List<Rect> =
+                root.collectMatching { it.config.getOrNull(SemanticsProperties.TestTag) == "section_card" }
+                    .map { it.unclippedBoundsInRoot() }
+                    .sortedBy { it.top }
 
             waitForIdle()
-            val initialCards = fetchCards()
+            val initialRoot = fetchSnapshot()
+            val initialCards = fetchCards(initialRoot)
             val initialFirstCard = initialCards[0]
             val initialSecondCard = initialCards[1]
-            val initialSecondHeader = onNodeWithTag("header_second", useUnmergedTree = true)
-                .fetchSemanticsNode().boundsInRoot
+            val initialSecondHeader = initialRoot.requireByTag("header_second")
             val baselineHeaderOffset = initialSecondHeader.top - initialSecondCard.top
 
+            var firstFailure: String? = null
+            fun recordCheck(condition: Boolean, message: () -> String) {
+                if (!condition && firstFailure == null) {
+                    firstFailure = message()
+                }
+            }
+
             fun assertFrameInvariants(phase: String, frame: Int) {
-                val cards = fetchCards()
+                val root = fetchSnapshot()
+                val cards = fetchCards(root)
                 val firstCard = cards[0]
                 val secondCard = cards[1]
-                val secondHeader = onNodeWithTag("header_second", useUnmergedTree = true)
-                    .fetchSemanticsNode().boundsInRoot
-                val themeBounds = onNodeWithText("Theme")
-                    .fetchSemanticsNode().boundsInRoot
-                val densityBounds = onNodeWithText("Display density")
-                    .fetchSemanticsNode().boundsInRoot
-                val quietBounds = onNodeWithText("Quiet hours")
-                    .fetchSemanticsNode().boundsInRoot
+                val secondHeader = root.requireByTag("header_second")
+                val themeBounds = root.requireClickableTile("Theme")
+                val accentBounds = root.requireClickableTile("Accent")
+                val densityBounds = root.requireClickableTile("Display density")
+                val quietBounds = root.requireClickableTile("Quiet hours")
 
                 val headerOffset = secondHeader.top - secondCard.top
-                assertTrue(
+                recordCheck(abs(headerOffset - baselineHeaderOffset) <= 1.5f) {
                     "$style $phase frame $frame: header offset drifted inside second card " +
-                        "(baseline=$baselineHeaderOffset, current=$headerOffset)",
-                    abs(headerOffset - baselineHeaderOffset) <= 1.5f,
-                )
-                assertTrue(
-                    "$style $phase frame $frame: theme tile ($themeBounds) escaped first card ($firstCard)",
+                        "(baseline=$baselineHeaderOffset, current=$headerOffset)"
+                }
+                recordCheck(
+                    secondHeader.left >= secondCard.left - 1.5f &&
+                        secondHeader.right <= secondCard.right + 1.5f &&
+                        secondHeader.top >= secondCard.top - 1.5f &&
+                        secondHeader.bottom <= secondCard.bottom + 1.5f,
+                ) {
+                    "$style $phase frame $frame: second header ($secondHeader) escaped second card ($secondCard)"
+                }
+                recordCheck(
                     themeBounds.left >= firstCard.left - 1.5f &&
                         themeBounds.right <= firstCard.right + 1.5f &&
                         themeBounds.top >= firstCard.top - 1.5f &&
                         themeBounds.bottom <= firstCard.bottom + 1.5f,
-                )
-                assertTrue(
-                    "$style $phase frame $frame: density tile ($densityBounds) escaped first card ($firstCard)",
+                ) {
+                    "$style $phase frame $frame: theme tile ($themeBounds) escaped first card ($firstCard)"
+                }
+                recordCheck(
+                    accentBounds.left >= firstCard.left - 1.5f &&
+                        accentBounds.right <= firstCard.right + 1.5f &&
+                        accentBounds.top >= firstCard.top - 1.5f &&
+                        accentBounds.bottom <= firstCard.bottom + 1.5f,
+                ) {
+                    "$style $phase frame $frame: accent tile ($accentBounds) escaped first card ($firstCard)"
+                }
+                recordCheck(
                     densityBounds.left >= firstCard.left - 1.5f &&
                         densityBounds.right <= firstCard.right + 1.5f &&
                         densityBounds.top >= firstCard.top - 1.5f &&
                         densityBounds.bottom <= firstCard.bottom + 1.5f,
-                )
-                assertTrue(
-                    "$style $phase frame $frame: quiet tile ($quietBounds) escaped second card ($secondCard)",
+                ) {
+                    "$style $phase frame $frame: density tile ($densityBounds) escaped first card ($firstCard)"
+                }
+                recordCheck(
                     quietBounds.left >= secondCard.left - 1.5f &&
                         quietBounds.right <= secondCard.right + 1.5f &&
                         quietBounds.top >= secondCard.top - 1.5f &&
                         quietBounds.bottom <= secondCard.bottom + 1.5f,
-                )
+                ) {
+                    "$style $phase frame $frame: quiet tile ($quietBounds) escaped second card ($secondCard)"
+                }
             }
 
             mainClock.autoAdvance = false
@@ -1180,9 +1231,10 @@ class FlowOptionsReflowTest {
                 mainClock.advanceTimeByFrame()
                 assertFrameInvariants("expand", frame)
             }
-
             mainClock.autoAdvance = true
             waitForIdle()
+            firstFailure?.let { throw AssertionError(it) }
+
             val expandedCards = fetchCards()
             val expandedFirstCard = expandedCards[0]
             val expandedSecondCard = expandedCards[1]
@@ -1203,9 +1255,10 @@ class FlowOptionsReflowTest {
                 mainClock.advanceTimeByFrame()
                 assertFrameInvariants("collapse", frame)
             }
-
             mainClock.autoAdvance = true
             waitForIdle()
+            firstFailure?.let { throw AssertionError(it) }
+
             val collapsedSecondCard = fetchCards()[1]
             assertTrue(
                 "$style: second card should return near initial top after collapse " +
@@ -1214,6 +1267,9 @@ class FlowOptionsReflowTest {
             )
         }
     }
+
+    private fun SemanticsNode.unclippedBoundsInRoot(): Rect =
+        Rect(positionInRoot, size.toSize())
 
     private fun awaitCondition(message: String, condition: () -> Boolean) {
         val deadline = SystemClock.uptimeMillis() + 5_000

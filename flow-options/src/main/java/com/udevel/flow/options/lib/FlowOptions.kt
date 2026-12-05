@@ -573,81 +573,57 @@ fun FlowOptions(
             .fillMaxWidth()
             .then(scrollModifier),
     ) {
-        LookaheadScope {
-            val lookaheadScopeRef = remember { OnDemandCoordinatesRef() }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .trackCoordinatesOnDemand(lookaheadScopeRef)
-                    .padding(contentPadding),
-                verticalArrangement = Arrangement.spacedBy(
-                    if (sectionStyle == FlowOptionsSectionStyle.Divider) {
-                        sectionSpacing / 2
-                    } else {
-                        sectionSpacing
-                    },
-                ),
-            ) {
-                sections.fastForEachIndexed { index, section ->
-                    key(section.key) {
-                        if (index > 0 && sectionStyle == FlowOptionsSectionStyle.Divider) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .then(
-                                        if (expansionStyle == FlowOptionsExpansionStyle.InOrderReflow) {
-                                            Modifier.animateBounds(
-                                                lookaheadScope = this@LookaheadScope,
-                                                boundsTransform = boundsTransform,
-                                                animateMotionFrameOfReference = true,
-                                            )
-                                        } else {
-                                            // RowPreservingDrawer animates drawer height via
-                                            // AnimatedVisibility, so the outer Column already
-                                            // glides dividers in lockstep without fighting it.
-                                            Modifier
-                                        },
-                                    ),
-                            ) {
-                                sectionDivider()
-                            }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(contentPadding),
+            verticalArrangement = Arrangement.spacedBy(
+                if (sectionStyle == FlowOptionsSectionStyle.Divider) {
+                    sectionSpacing / 2
+                } else {
+                    sectionSpacing
+                },
+            ),
+        ) {
+            sections.fastForEachIndexed { index, section ->
+                key(section.key) {
+                    if (index > 0 && sectionStyle == FlowOptionsSectionStyle.Divider) {
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            sectionDivider()
                         }
+                    }
 
-                        // Keep the section subtree in movable content so switching between Card
-                        // and None/Divider preserves remembered item and nested-layout state.
-                        val movableSectionBody = remember(this@LookaheadScope, lookaheadScopeRef, viewportRef) {
-                            movableContentOf<FlowOptionSectionRenderParams> { params ->
-                                FlowOptionSectionBody(
-                                    params = params,
-                                    lookaheadScope = this@LookaheadScope,
-                                    lookaheadScopeRef = lookaheadScopeRef,
-                                    viewportRef = viewportRef,
-                                )
-                            }
+                    // Keep the section subtree in movable content so switching between Card
+                    // and None/Divider preserves remembered item and nested-layout state.
+                    val movableSectionBody = remember(viewportRef) {
+                        movableContentOf<FlowOptionSectionRenderParams> { params ->
+                            FlowOptionSectionBody(
+                                params = params,
+                                viewportRef = viewportRef,
+                            )
                         }
-                        val sectionParams = FlowOptionSectionRenderParams(
-                            section = section,
-                            state = state,
-                            sectionStyle = sectionStyle,
-                            expansionStyle = expansionStyle,
-                            headerSpacing = headerSpacing,
-                            itemHorizontalSpacing = itemHorizontalSpacing,
-                            itemVerticalSpacing = itemVerticalSpacing,
-                            drawerTopSpacing = drawerTopSpacing,
-                            itemVerticalAlignment = itemVerticalAlignment,
-                            boundsTransform = boundsTransform,
-                            autoBringIntoView = autoBringIntoView,
-                            resolvedScrollState = resolvedScrollState,
-                            bringIntoViewPaddingPx = bringIntoViewPaddingPx,
-                        )
+                    }
+                    val sectionParams = FlowOptionSectionRenderParams(
+                        section = section,
+                        state = state,
+                        expansionStyle = expansionStyle,
+                        headerSpacing = headerSpacing,
+                        itemHorizontalSpacing = itemHorizontalSpacing,
+                        itemVerticalSpacing = itemVerticalSpacing,
+                        drawerTopSpacing = drawerTopSpacing,
+                        itemVerticalAlignment = itemVerticalAlignment,
+                        boundsTransform = boundsTransform,
+                        autoBringIntoView = autoBringIntoView,
+                        resolvedScrollState = resolvedScrollState,
+                        bringIntoViewPaddingPx = bringIntoViewPaddingPx,
+                    )
 
-                        if (sectionStyle == FlowOptionsSectionStyle.Card) {
-                            sectionCard {
-                                movableSectionBody(sectionParams)
-                            }
-                        } else {
+                    if (sectionStyle == FlowOptionsSectionStyle.Card) {
+                        sectionCard {
                             movableSectionBody(sectionParams)
                         }
+                    } else {
+                        movableSectionBody(sectionParams)
                     }
                 }
             }
@@ -658,7 +634,6 @@ fun FlowOptions(
 private data class FlowOptionSectionRenderParams(
     val section: FlowOptionSectionDefinition,
     val state: FlowOptionsState,
-    val sectionStyle: FlowOptionsSectionStyle,
     val expansionStyle: FlowOptionsExpansionStyle,
     val headerSpacing: Dp,
     val itemHorizontalSpacing: Dp,
@@ -674,8 +649,6 @@ private data class FlowOptionSectionRenderParams(
 @Composable
 private fun FlowOptionSectionBody(
     params: FlowOptionSectionRenderParams,
-    lookaheadScope: LookaheadScope,
-    lookaheadScopeRef: OnDemandCoordinatesRef,
     viewportRef: OnDemandCoordinatesRef,
 ) {
     val section = params.section
@@ -684,59 +657,41 @@ private fun FlowOptionSectionBody(
         verticalArrangement = Arrangement.spacedBy(params.headerSpacing),
     ) {
         if (section.header != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(
-                        if (params.sectionStyle != FlowOptionsSectionStyle.Card &&
-                            params.expansionStyle == FlowOptionsExpansionStyle.InOrderReflow
-                        ) {
-                            // Scroll containers live outside LookaheadScope; setting
-                            // animateMotionFrameOfReference = true avoids Compose's
-                            // BoundsTransformDeferredAnimation leaking an ancestor
-                            // scroll container's positionInParent() into idle
-                            // approach placements when nested inside another
-                            // LookaheadScope (e.g. nested FlowOptions).
-                            Modifier.animateBounds(
-                                lookaheadScope = lookaheadScope,
-                                boundsTransform = params.boundsTransform,
-                                animateMotionFrameOfReference = true,
-                            )
-                        } else {
-                            // Inside a section card or RowPreservingDrawer, keep the
-                            // header pinned to its container so it glides in lockstep
-                            // with the outer Column's animated section heights.
-                            Modifier
-                        },
-                    ),
-            ) {
+            Box(modifier = Modifier.fillMaxWidth()) {
                 section.header.invoke()
             }
         }
 
         when (params.expansionStyle) {
             FlowOptionsExpansionStyle.InOrderReflow -> {
-                FlowOptionsFlowLayout(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .animateFlowApproachHeight(params.boundsTransform),
-                    horizontalSpacing = params.itemHorizontalSpacing,
-                    verticalSpacing = params.itemVerticalSpacing,
-                    verticalAlignment = params.itemVerticalAlignment,
-                ) {
-                    section.items.fastForEach { item ->
-                        key(item.key) {
-                            FlowOptionReflowItem(
-                                item = item,
-                                state = params.state,
-                                lookaheadScope = lookaheadScope,
-                                lookaheadScopeRef = lookaheadScopeRef,
-                                boundsTransform = params.boundsTransform,
-                                autoBringIntoView = params.autoBringIntoView,
-                                scrollState = params.resolvedScrollState,
-                                viewportRef = viewportRef,
-                                bringIntoViewPaddingPx = params.bringIntoViewPaddingPx,
-                            )
+                // Scope LookaheadScope per section so sibling sections glide rigidly with the
+                // outer Column's animated heights instead of starting an independent animateBounds
+                // pass that lags behind their section card or header.
+                LookaheadScope {
+                    val lookaheadScopeRef = remember { OnDemandCoordinatesRef() }
+                    FlowOptionsFlowLayout(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .trackCoordinatesOnDemand(lookaheadScopeRef)
+                            .animateFlowApproachHeight(params.boundsTransform),
+                        horizontalSpacing = params.itemHorizontalSpacing,
+                        verticalSpacing = params.itemVerticalSpacing,
+                        verticalAlignment = params.itemVerticalAlignment,
+                    ) {
+                        section.items.fastForEach { item ->
+                            key(item.key) {
+                                FlowOptionReflowItem(
+                                    item = item,
+                                    state = params.state,
+                                    lookaheadScope = this@LookaheadScope,
+                                    lookaheadScopeRef = lookaheadScopeRef,
+                                    boundsTransform = params.boundsTransform,
+                                    autoBringIntoView = params.autoBringIntoView,
+                                    scrollState = params.resolvedScrollState,
+                                    viewportRef = viewportRef,
+                                    bringIntoViewPaddingPx = params.bringIntoViewPaddingPx,
+                                )
+                            }
                         }
                     }
                 }
