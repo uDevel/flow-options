@@ -31,10 +31,13 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -134,8 +137,7 @@ fun FlowOptionSectionHeader(
  * collapsed, and expands to full width with dynamic height to reveal [expandedContent] when tapped.
  *
  * Animated visual properties (container color, border color, corner radius, chevron rotation) are
- * deferred to the Draw phase so expansion animations run at 60/120fps with zero per-frame
- * recompositions.
+ * read by draw and graphics layer modifiers, keeping animated values out of composition.
  */
 @Composable
 fun FlowOptionCard(
@@ -180,7 +182,15 @@ fun FlowOptionCard(
         label = "FlowOptionChevronRotation",
     )
     val borderWidthDp = if (isExpanded) 1.5.dp else 1.dp
-    val clipShape = if (isExpanded) ExpandedCardShape else CollapsedTileShape
+    val clipShape = remember(cornerRadiusState) {
+        computedStateOf {
+            when (val radius = cornerRadiusState.value) {
+                14.dp -> CollapsedTileShape
+                20.dp -> ExpandedCardShape
+                else -> RoundedCornerShape(radius)
+            }
+        }
+    }
     val verticalPadding = if (compact && !isExpanded) 8.dp else 12.dp
     val horizontalPadding = if (compact && !isExpanded) 12.dp else 14.dp
 
@@ -189,7 +199,7 @@ fun FlowOptionCard(
             .then(if (isExpanded) Modifier.fillMaxWidth() else Modifier)
             .graphicsLayer {
                 shadowElevation = if (isExpanded) 2.dp.toPx() else 0f
-                shape = clipShape
+                shape = clipShape.value
                 clip = true
             }
             .drawWithCache {
@@ -221,7 +231,10 @@ fun FlowOptionCard(
         Row(
             modifier = Modifier
                 .then(if (isExpanded) Modifier.fillMaxWidth() else Modifier)
-                .clip(clipShape)
+                .graphicsLayer {
+                    shape = clipShape.value
+                    clip = true
+                }
                 .clickable(
                     enabled = enabled,
                     role = Role.Button,
@@ -287,7 +300,7 @@ fun FlowOptionCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (!isExpanded && badge != null) {
-                        badge()
+                        CompositionLocalProvider(LocalContentColor provides colorScheme.onSurface, content = badge)
                     }
                 }
 
@@ -312,7 +325,7 @@ fun FlowOptionCard(
             }
 
             if (isExpanded && badge != null) {
-                badge()
+                CompositionLocalProvider(LocalContentColor provides colorScheme.onSurface, content = badge)
             }
 
             Icon(
@@ -354,7 +367,10 @@ fun FlowOptionCard(
                         .fillMaxWidth()
                         .padding(horizontal = 14.dp, vertical = 14.dp),
                 ) {
-                    expandedContent()
+                    CompositionLocalProvider(
+                    LocalContentColor provides colorScheme.onSurface,
+                    content = expandedContent,
+                )
                 }
             }
         }
@@ -469,7 +485,7 @@ fun FlowOptionDrawerTriggerTile(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (isExpanded) FontWeight.SemiBold else FontWeight.Medium,
+                    fontWeight = FontWeight.Medium,
                     color = if (enabled) {
                         colorScheme.onSurface
                     } else {
@@ -479,7 +495,7 @@ fun FlowOptionDrawerTriggerTile(
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (badge != null) {
-                    badge()
+                    CompositionLocalProvider(LocalContentColor provides colorScheme.onSurface, content = badge)
                 }
             }
             if (!valueSummary.isNullOrBlank()) {
@@ -653,7 +669,7 @@ fun FlowOptionDrawerPanel(
             }
 
             if (badge != null) {
-                badge()
+                CompositionLocalProvider(LocalContentColor provides colorScheme.onSurface, content = badge)
             }
 
             IconButton(
@@ -679,7 +695,7 @@ fun FlowOptionDrawerPanel(
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 14.dp),
         ) {
-            content()
+            CompositionLocalProvider(LocalContentColor provides colorScheme.onSurface, content = content)
         }
     }
 }

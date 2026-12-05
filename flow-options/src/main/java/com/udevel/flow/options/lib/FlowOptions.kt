@@ -425,7 +425,6 @@ fun FlowOptions(
     val sections = FlowOptionsScopeImpl().apply(content).sections
     val density = LocalDensity.current
     val bringIntoViewPaddingPx = with(density) { bringIntoViewPadding.toPx() }
-    val drawerTopSpacingPx = with(density) { drawerTopSpacing.toPx() }
 
     val internalScrollState = if (scrollable) rememberScrollState() else null
     val viewportRef = remember { OnDemandCoordinatesRef() }
@@ -495,11 +494,7 @@ fun FlowOptions(
                                 }
 
                                 FlowOptionsExpansionStyle.RowPreservingDrawer -> {
-                                    val anchorRegistry = remember(section.key) {
-                                        FlowDrawerAnchorRegistry()
-                                    }
                                     FlowOptionsDrawerLayout(
-                                        anchorRegistry = anchorRegistry,
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalSpacing = itemHorizontalSpacing,
                                         verticalSpacing = itemVerticalSpacing,
@@ -521,17 +516,15 @@ fun FlowOptions(
                                             section.items.fastForEach { item ->
                                                 val panelContent = item.drawerPanelContent
                                                 if (panelContent != null) {
-                                                    key("drawer_${item.key}") {
+                                                    key(item.key) {
                                                         FlowOptionDrawerPanelItem(
                                                             itemKey = item.key,
                                                             panelContent = panelContent,
                                                             state = state,
-                                                            anchorRegistry = anchorRegistry,
                                                             autoBringIntoView = autoBringIntoView,
                                                             scrollState = internalScrollState,
                                                             viewportRef = viewportRef,
                                                             bringIntoViewPaddingPx = bringIntoViewPaddingPx,
-                                                            drawerTopSpacingPx = drawerTopSpacingPx,
                                                         )
                                                     }
                                                 }
@@ -630,12 +623,10 @@ private fun FlowOptionDrawerPanelItem(
     itemKey: Any,
     panelContent: @Composable FlowOptionItemScope.(anchorCenterXProvider: () -> Float?) -> Unit,
     state: FlowOptionsState,
-    anchorRegistry: FlowDrawerAnchorRegistry,
     autoBringIntoView: Boolean,
     scrollState: ScrollState?,
     viewportRef: OnDemandCoordinatesRef,
     bringIntoViewPaddingPx: Float,
-    drawerTopSpacingPx: Float,
 ) {
     val isExpanded by remember(state, itemKey) {
         computedStateOf { state.isExpanded(itemKey) }
@@ -643,21 +634,29 @@ private fun FlowOptionDrawerPanelItem(
     val itemScope = remember(state, itemKey) {
         FlowOptionItemScopeImpl(itemKey = itemKey, state = state)
     }
-    // Remembered outside AnimatedVisibility so wasExpanded tracks false -> true accurately.
+    val anchorGeometry = remember(itemKey) { FlowDrawerAnchorGeometry() }
+    // Keep expansion tracking alive while the animated panel is hidden.
     val bringIntoViewHandle = rememberBringIntoViewOnExpand(
         isExpanded = isExpanded,
         enabled = autoBringIntoView,
         scrollState = scrollState,
         viewportRef = viewportRef,
         paddingPx = bringIntoViewPaddingPx,
-        extraTopPx = {
-            (anchorRegistry.getHeight(itemKey) ?: 0f) + drawerTopSpacingPx
-        },
+        extraTopPx = { anchorGeometry.topOffsetFromPanelPx.toFloat() },
     )
 
     AnimatedVisibility(
         visible = isExpanded,
-        modifier = Modifier.flowDrawerPanel(itemKey),
+        modifier = Modifier
+            .flowDrawerPanel(itemKey, anchorGeometry)
+            .trackCoordinatesOnDemand(bringIntoViewHandle.itemRef)
+            .then(
+                if (scrollState == null && autoBringIntoView) {
+                    Modifier.bringIntoViewRequester(bringIntoViewHandle.requester)
+                } else {
+                    Modifier
+                }
+            ),
         enter = fadeIn(
             animationSpec = spring(
                 stiffness = Spring.StiffnessMediumLow,
@@ -679,21 +678,8 @@ private fun FlowOptionDrawerPanelItem(
             ),
         ),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .trackCoordinatesOnDemand(bringIntoViewHandle.itemRef)
-                .then(
-                    if (scrollState == null && autoBringIntoView) {
-                        Modifier.bringIntoViewRequester(bringIntoViewHandle.requester)
-                    } else {
-                        Modifier
-                    }
-                ),
-        ) {
-            panelContent.invoke(itemScope) {
-                anchorRegistry.getCenterX(itemKey)
-            }
+        Box(modifier = Modifier.fillMaxWidth()) {
+            panelContent.invoke(itemScope) { anchorGeometry.centerXInPanel }
         }
     }
 }

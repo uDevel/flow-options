@@ -45,13 +45,11 @@ class FlowOptionsState(
     initialExpandedKeys: Set<Any> = emptySet(),
     initialExpansionMode: FlowOptionsExpansionMode = FlowOptionsExpansionMode.Single,
 ) {
-    private var _expansionModeRaw: FlowOptionsExpansionMode = initialExpansionMode
     private var _expansionMode by mutableStateOf(initialExpansionMode)
     var expansionMode: FlowOptionsExpansionMode
         get() = _expansionMode
         set(value) {
-            if (_expansionModeRaw == value) return
-            _expansionModeRaw = value
+            if (_expansionMode == value) return
             _expansionMode = value
             val currentKeys = _expandedKeys
             if (value == FlowOptionsExpansionMode.Single && currentKeys.size > 1) {
@@ -85,7 +83,7 @@ class FlowOptionsState(
 
     fun expand(key: Any) {
         val currentKeys = _expandedKeys
-        _expandedKeys = when (_expansionModeRaw) {
+        _expandedKeys = when (_expansionMode) {
             FlowOptionsExpansionMode.Single -> setOf(key)
             FlowOptionsExpansionMode.Multiple -> currentKeys + key
         }
