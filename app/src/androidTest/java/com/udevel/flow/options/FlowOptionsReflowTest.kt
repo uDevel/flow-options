@@ -15,6 +15,8 @@ import androidx.compose.material.icons.automirrored.rounded.AltRoute
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
@@ -25,6 +27,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.v2.runComposeUiTest
@@ -488,6 +491,187 @@ class FlowOptionsReflowTest {
                 "Direct should appear between widths $collapsedWidth and $expandedWidth. " +
                     "Visible at $revealedWidths",
                 revealedWidths.any { it > collapsedWidth && it < expandedWidth },
+            )
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalTestApi::class)
+    fun reflowCardExpandsAndCollapsesSmoothlyFromOriginalPositionWithoutChevronSnap() {
+        val state = FlowOptionsState(initialExpansionMode = FlowOptionsExpansionMode.Single)
+        val animationScale = object : MotionDurationScale {
+            override val scaleFactor = 1f
+        }
+        lateinit var density: Density
+
+        runComposeUiTest(ComposeUiTestConfig(effectContext = animationScale)) {
+            setContent {
+                density = LocalDensity.current
+                MaterialTheme {
+                    FlowOptions(
+                        modifier = Modifier.width(360.dp),
+                        state = state,
+                        expansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
+                        autoBringIntoView = false,
+                        contentPadding = PaddingValues(16.dp),
+                        scrollable = false,
+                    ) {
+                        section(key = "appearance") {
+                            item(key = "theme") {
+                                FlowOptionCard(
+                                    title = "Theme",
+                                    valueSummary = "System",
+                                    isExpanded = isExpanded,
+                                    onToggle = ::toggle,
+                                ) {
+                                    Box(Modifier.fillMaxWidth().height(100.dp))
+                                }
+                            }
+                            item(key = "accent") {
+                                FlowOptionCard(
+                                    title = "Accent",
+                                    valueSummary = "Indigo",
+                                    subtitle = "Pick a primary highlight color",
+                                    isExpanded = isExpanded,
+                                    onToggle = ::toggle,
+                                    modifier = Modifier.testTag("accent_card"),
+                                ) {
+                                    Box(Modifier.fillMaxWidth().height(160.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            val card = onNodeWithTag("accent_card", useUnmergedTree = true)
+            val originalBounds = card.fetchSemanticsNode().boundsInRoot
+
+            val expandLefts = mutableListOf<Float>()
+            val expandWidths = mutableListOf<Float>()
+            mainClock.autoAdvance = false
+            runOnIdle { state.expand("accent") }
+            repeat(30) {
+                mainClock.advanceTimeByFrame()
+                val bounds = card.fetchSemanticsNode().boundsInRoot
+                expandLefts.add(bounds.left)
+                expandWidths.add(bounds.width)
+            }
+            mainClock.autoAdvance = true
+            waitForIdle()
+            val expandedBounds = card.fetchSemanticsNode().boundsInRoot
+
+            assertTrue(
+                "Accent should start to the right of its expanded left edge " +
+                    "(originalLeft=${originalBounds.left}, expandedLeft=${expandedBounds.left})",
+                originalBounds.left > expandedBounds.left + 20f,
+            )
+            assertTrue(
+                "Expand should animate smoothly from original x position (lefts=$expandLefts)",
+                expandLefts.any { it > expandedBounds.left + 5f && it < originalBounds.left - 5f },
+            )
+            assertTrue(
+                "Expand should animate smoothly across intermediate widths (widths=$expandWidths)",
+                expandWidths.any { it > originalBounds.width + 10f && it < expandedBounds.width - 10f },
+            )
+
+            val expectedChevronCenterFromEndPx = with(density) { (14.dp + 9.dp).toPx() }
+            val collapseLefts = mutableListOf<Float>()
+            val collapseWidths = mutableListOf<Float>()
+            var maxChevronEndGapDrift = 0f
+            mainClock.autoAdvance = false
+            runOnIdle { state.collapse("accent") }
+            repeat(30) {
+                mainClock.advanceTimeByFrame()
+                val bounds = card.fetchSemanticsNode().boundsInRoot
+                collapseLefts.add(bounds.left)
+                collapseWidths.add(bounds.width)
+                val chevron = onNodeWithContentDescription("Expand Accent", useUnmergedTree = true)
+                    .fetchSemanticsNode().boundsInRoot
+                val chevronCenterFromEnd = bounds.right - chevron.center.x
+                maxChevronEndGapDrift = maxOf(
+                    maxChevronEndGapDrift,
+                    abs(chevronCenterFromEnd - expectedChevronCenterFromEndPx),
+                )
+            }
+            mainClock.autoAdvance = true
+            waitForIdle()
+            val collapsedBounds = card.fetchSemanticsNode().boundsInRoot
+
+            assertTrue(
+                "Collapse should animate smoothly back to original x position (lefts=$collapseLefts)",
+                collapseLefts.any { it > expandedBounds.left + 5f && it < originalBounds.left - 5f },
+            )
+            assertTrue(
+                "Collapse should animate smoothly across intermediate widths instead of snapping (widths=$collapseWidths)",
+                collapseWidths.any { it > originalBounds.width + 10f && it < expandedBounds.width - 10f },
+            )
+            assertTrue(
+                "Chevron center should stay anchored to card end edge during collapse (maxDrift=${maxChevronEndGapDrift}px)",
+                maxChevronEndGapDrift < 2f,
+            )
+            assertTrue(
+                "Card should settle back at original position (collapsed=$collapsedBounds, original=$originalBounds)",
+                abs(collapsedBounds.left - originalBounds.left) < 1f &&
+                    abs(collapsedBounds.top - originalBounds.top) < 1f,
+            )
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalTestApi::class)
+    fun reducedMotionBringsExpandedItemIntoViewWithoutMultiFrameGliding() {
+        val state = FlowOptionsState(initialExpansionMode = FlowOptionsExpansionMode.Single)
+        val reducedMotion = object : MotionDurationScale {
+            override val scaleFactor = 0f
+        }
+        lateinit var scrollState: ScrollState
+
+        runComposeUiTest(ComposeUiTestConfig(effectContext = reducedMotion)) {
+            setContent {
+                scrollState = rememberScrollState()
+                MaterialTheme {
+                    FlowOptions(
+                        modifier = Modifier
+                            .width(360.dp)
+                            .height(220.dp),
+                        state = state,
+                        scrollState = scrollState,
+                        expansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
+                        contentPadding = PaddingValues(16.dp),
+                    ) {
+                        section(key = "list") {
+                            item(key = "top_spacer", fullWidth = true) {
+                                Box(Modifier.fillMaxWidth().height(160.dp))
+                            }
+                            item(key = "bottom_card") {
+                                FlowOptionCard(
+                                    title = "Bottom option",
+                                    isExpanded = isExpanded,
+                                    onToggle = ::toggle,
+                                ) {
+                                    Box(Modifier.fillMaxWidth().height(150.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            mainClock.autoAdvance = false
+            runOnIdle { state.expand("bottom_card") }
+            repeat(5) {
+                mainClock.advanceTimeByFrame()
+            }
+            val scrollAfterReducedMotion = scrollState.value
+            mainClock.autoAdvance = true
+            waitForIdle()
+            val finalScroll = scrollState.value
+
+            assertTrue(
+                "Reduced motion should jump scroll into view immediately without gliding " +
+                    "(after5Frames=$scrollAfterReducedMotion, final=$finalScroll)",
+                scrollAfterReducedMotion > 50 && abs(finalScroll - scrollAfterReducedMotion) <= 2,
             )
         }
     }

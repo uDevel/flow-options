@@ -1,19 +1,31 @@
 package com.udevel.flow.options
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -23,7 +35,9 @@ import com.udevel.flow.options.lib.FlowOptionDrawerTriggerTile
 import com.udevel.flow.options.lib.FlowOptionToggleTile
 import com.udevel.flow.options.lib.FlowOptions
 import com.udevel.flow.options.lib.FlowOptionsExpansionStyle
+import com.udevel.flow.options.lib.FlowOptionsState
 import com.udevel.flow.options.lib.rememberFlowOptionsState
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -337,5 +351,92 @@ class FlowOptionComponentsTest {
             "Short checked toggle should stay compact (was ${shortTileBounds.width}px vs full ${longTileBounds.width}px)",
             shortTileBounds.width < longTileBounds.width - expectedCheckPx,
         )
+    }
+
+    @Test
+    fun accessibilitySemanticsExposeHeadingsStatesExpandCollapseAndToggleableState() = runComposeUiTest {
+        val reflowState = FlowOptionsState()
+        val drawerState = FlowOptionsState()
+        var soundEnabled by mutableStateOf(false)
+
+        setContent {
+            MaterialTheme {
+                Column(modifier = Modifier.width(320.dp)) {
+                    FlowOptions(
+                        state = reflowState,
+                        expansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
+                        autoBringIntoView = false,
+                        scrollable = false,
+                    ) {
+                        section(key = "appearance", title = "Appearance") {
+                            expandableOption(key = "theme", title = "Theme", valueSummary = "System") {
+                                Text("Theme controls")
+                            }
+                            toggleOption(
+                                key = "sound",
+                                title = "Sound",
+                                checked = soundEnabled,
+                                onCheckedChange = { soundEnabled = it },
+                            )
+                        }
+                    }
+                    FlowOptions(
+                        state = drawerState,
+                        expansionStyle = FlowOptionsExpansionStyle.RowPreservingDrawer,
+                        autoBringIntoView = false,
+                        scrollable = false,
+                    ) {
+                        section(key = "audio", title = "Audio") {
+                            expandableOption(key = "chime", title = "Chime") {
+                                Text("Chime controls")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Section headers expose heading semantics.
+        onNodeWithText("Appearance").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        onNodeWithText("Audio").assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+
+        // FlowOptionCard exposes stateDescription and expand/collapse accessibility actions.
+        onNodeWithText("Theme")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Collapsed"))
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.Expand))
+            .performSemanticsAction(SemanticsActions.Expand)
+        waitForIdle()
+        assertTrue("Semantic Expand action should expand reflow card", reflowState.isExpanded("theme"))
+        onNodeWithText("Theme")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expanded"))
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.Collapse))
+            .performSemanticsAction(SemanticsActions.Collapse)
+        waitForIdle()
+        assertTrue("Semantic Collapse action should collapse reflow card", !reflowState.isExpanded("theme"))
+
+        // FlowOptionDrawerTriggerTile exposes stateDescription and expand/collapse actions,
+        // and the opened FlowOptionDrawerPanel exposes its title as a heading.
+        onNodeWithText("Chime")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Collapsed"))
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.Expand))
+            .performSemanticsAction(SemanticsActions.Expand)
+        waitForIdle()
+        assertTrue("Semantic Expand action should expand drawer tile", drawerState.isExpanded("chime"))
+        onNode(hasText("Chime") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+            .assertExists()
+        onNode(hasText("Chime") and SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expanded"))
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.Collapse))
+            .performSemanticsAction(SemanticsActions.Collapse)
+        waitForIdle()
+        assertTrue("Semantic Collapse action should collapse drawer tile", !drawerState.isExpanded("chime"))
+
+        // FlowOptionToggleTile exposes real ToggleableState semantics.
+        onNodeWithText("Sound")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Off))
+            .performSemanticsAction(SemanticsActions.OnClick)
+        waitForIdle()
+        assertEquals(true, soundEnabled)
+        onNodeWithText("Sound")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On))
     }
 }
