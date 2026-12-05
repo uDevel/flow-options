@@ -120,8 +120,6 @@ fun FlowOptionSectionHeader(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -304,8 +302,9 @@ fun FlowOptionCard(
                     }
                 }
 
+                val isShowingSubtitle = isExpanded && !subtitle.isNullOrBlank()
                 val secondaryLine = when {
-                    isExpanded && !subtitle.isNullOrBlank() -> subtitle
+                    isShowingSubtitle -> subtitle
                     !valueSummary.isNullOrBlank() -> valueSummary
                     else -> null
                 }
@@ -318,8 +317,8 @@ fun FlowOptionCard(
                         } else {
                             accentColor ?: colorScheme.primary
                         },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        maxLines = if (isShowingSubtitle) Int.MAX_VALUE else 1,
+                        overflow = if (isShowingSubtitle) TextOverflow.Clip else TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -662,8 +661,6 @@ fun FlowOptionDrawerPanel(
                         text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -674,7 +671,9 @@ fun FlowOptionDrawerPanel(
 
             IconButton(
                 onClick = onCollapse,
-                modifier = Modifier.size(36.dp),
+                modifier = Modifier
+                    .align(Alignment.Top)
+                    .size(36.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
