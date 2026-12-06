@@ -34,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -218,6 +219,16 @@ internal class EndAnchoredSpacedArrangement(
 
 private val CardHeaderArrangement = EndAnchoredSpacedArrangement(10.dp)
 
+/**
+ * Color configuration for [FlowOptionSectionHeader].
+ */
+@Immutable
+data class FlowOptionSectionHeaderColors(
+    val titleColor: Color,
+    val subtitleColor: Color,
+    val iconTint: Color,
+)
+
 object FlowOptionsDefaults {
     val SectionSpacing: Dp = 24.dp
     val HeaderSpacing: Dp = 10.dp
@@ -235,6 +246,17 @@ object FlowOptionsDefaults {
     val SectionCard: @Composable (content: @Composable () -> Unit) -> Unit = { content ->
         FlowOptionSectionCard(content = content)
     }
+
+    @Composable
+    fun sectionHeaderColors(
+        titleColor: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+        subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+        iconTint: Color = titleColor,
+    ): FlowOptionSectionHeaderColors = FlowOptionSectionHeaderColors(
+        titleColor = titleColor,
+        subtitleColor = subtitleColor,
+        iconTint = iconTint,
+    )
 
     val BoundsTransform: BoundsTransform = BoundsTransform { _, _ ->
         spring(
@@ -311,28 +333,24 @@ fun FlowOptionSectionHeader(
 ) {
     FlowOptionSectionHeader(
         title = title,
-        titleColor = MaterialTheme.colorScheme.onPrimaryContainer,
         modifier = modifier,
         subtitle = subtitle,
         icon = icon,
-        subtitleColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+        colors = FlowOptionsDefaults.sectionHeaderColors(),
         trailing = trailing,
     )
 }
 
 /**
- * Default Material 3 section header for a [FlowOptions] section with customizable colors.
+ * Default Material 3 section header for a [FlowOptions] section with customizable [colors].
  */
 @Composable
 fun FlowOptionSectionHeader(
     title: String,
-    titleColor: Color,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     icon: ImageVector? = null,
-    subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    iconTint: Color = titleColor,
+    colors: FlowOptionSectionHeaderColors,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
@@ -345,7 +363,7 @@ fun FlowOptionSectionHeader(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = iconTint,
+                tint = colors.iconTint,
                 modifier = Modifier.size(18.dp),
             )
             Spacer(modifier = Modifier.width(8.dp))
@@ -359,7 +377,7 @@ fun FlowOptionSectionHeader(
                 text = title,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
-                color = titleColor,
+                color = colors.titleColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -367,7 +385,7 @@ fun FlowOptionSectionHeader(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = subtitleColor,
+                    color = colors.subtitleColor,
                 )
             }
         }
