@@ -307,8 +307,31 @@ fun FlowOptionSectionHeader(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     icon: ImageVector? = null,
-    titleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    FlowOptionSectionHeader(
+        title = title,
+        titleColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        modifier = modifier,
+        subtitle = subtitle,
+        icon = icon,
+        subtitleColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
+        trailing = trailing,
+    )
+}
+
+/**
+ * Default Material 3 section header for a [FlowOptions] section with customizable colors.
+ */
+@Composable
+fun FlowOptionSectionHeader(
+    title: String,
+    titleColor: Color,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    icon: ImageVector? = null,
+    subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     iconTint: Color = titleColor,
     trailing: (@Composable () -> Unit)? = null,
 ) {
@@ -334,7 +357,7 @@ fun FlowOptionSectionHeader(
         ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = titleColor,
                 maxLines = 1,
