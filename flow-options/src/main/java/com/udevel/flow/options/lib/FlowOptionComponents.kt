@@ -269,9 +269,9 @@ fun FlowOptionSectionDivider(
 fun FlowOptionSectionCard(
     modifier: Modifier = Modifier,
     shape: Shape = SectionCardShape,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLowest,
-    borderColor: Color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
-    borderWidth: Dp = 1.dp,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    borderColor: Color = Color.Transparent,
+    borderWidth: Dp = 0.dp,
     contentPadding: PaddingValues = PaddingValues(12.dp),
     content: @Composable () -> Unit,
 ) {
@@ -279,14 +279,21 @@ fun FlowOptionSectionCard(
         modifier = modifier.fillMaxWidth(),
         shape = shape,
         color = containerColor,
-        border = BorderStroke(borderWidth, borderColor),
+        border = if (borderWidth > 0.dp && borderColor != Color.Transparent) {
+            BorderStroke(borderWidth, borderColor)
+        } else {
+            null
+        },
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(contentPadding),
         ) {
-            content()
+            CompositionLocalProvider(
+                LocalFlowOptionsSectionStyle provides FlowOptionsSectionStyle.Card,
+                content = content,
+            )
         }
     }
 }
@@ -368,24 +375,27 @@ fun FlowOptionCard(
     expandedContent: @Composable () -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val isInSectionCard = LocalFlowOptionsSectionStyle.current == FlowOptionsSectionStyle.Card
     val cornerRadiusState = animateDpAsState(
         targetValue = if (isExpanded) 20.dp else 14.dp,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "FlowOptionCardCornerRadius",
     )
     val containerColorState = animateColorAsState(
-        targetValue = if (isExpanded) {
-            colorScheme.surfaceContainerHigh
-        } else {
-            colorScheme.surfaceContainerLow
+        targetValue = when {
+            isInSectionCard && isExpanded -> colorScheme.surfaceContainerHighest
+            isInSectionCard -> colorScheme.surfaceContainerHigh
+            isExpanded -> colorScheme.surfaceContainerHigh
+            else -> colorScheme.surfaceContainerLow
         },
         label = "FlowOptionCardContainerColor",
     )
+    val expandedBorderColor = accentColor ?: colorScheme.primary.copy(alpha = 0.55f)
     val borderColorState = animateColorAsState(
-        targetValue = if (isExpanded) {
-            accentColor ?: colorScheme.primary.copy(alpha = 0.55f)
-        } else {
-            colorScheme.outlineVariant.copy(alpha = 0.7f)
+        targetValue = when {
+            isExpanded -> expandedBorderColor
+            isInSectionCard -> expandedBorderColor.copy(alpha = 0f)
+            else -> colorScheme.outlineVariant.copy(alpha = 0.7f)
         },
         label = "FlowOptionCardBorderColor",
     )
@@ -446,13 +456,16 @@ fun FlowOptionCard(
                         color = containerColorState.value,
                         cornerRadius = CornerRadius(radiusPx, radiusPx),
                     )
-                    drawRoundRect(
-                        color = borderColorState.value,
-                        topLeft = borderTopLeft,
-                        size = borderSize,
-                        cornerRadius = CornerRadius(innerRadiusPx, innerRadiusPx),
-                        style = borderStroke,
-                    )
+                    val borderColor = borderColorState.value
+                    if (borderColor.alpha > 0f) {
+                        drawRoundRect(
+                            color = borderColor,
+                            topLeft = borderTopLeft,
+                            size = borderSize,
+                            cornerRadius = CornerRadius(innerRadiusPx, innerRadiusPx),
+                            style = borderStroke,
+                        )
+                    }
                 }
             },
     ) {
@@ -654,20 +667,21 @@ fun FlowOptionDrawerTriggerTile(
     badge: (@Composable () -> Unit)? = null,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val isInSectionCard = LocalFlowOptionsSectionStyle.current == FlowOptionsSectionStyle.Card
     val activeAccent = accentColor ?: colorScheme.primary
     val containerColorState = animateColorAsState(
-        targetValue = if (isExpanded) {
-            activeAccent.copy(alpha = 0.14f)
-        } else {
-            colorScheme.surfaceContainerLow
+        targetValue = when {
+            isExpanded -> activeAccent.copy(alpha = 0.14f)
+            isInSectionCard -> colorScheme.surfaceContainerHigh
+            else -> colorScheme.surfaceContainerLow
         },
         label = "DrawerTriggerContainerColor",
     )
     val borderColorState = animateColorAsState(
-        targetValue = if (isExpanded) {
-            activeAccent.copy(alpha = 0.7f)
-        } else {
-            colorScheme.outlineVariant.copy(alpha = 0.7f)
+        targetValue = when {
+            isExpanded -> activeAccent.copy(alpha = 0.7f)
+            isInSectionCard -> activeAccent.copy(alpha = 0f)
+            else -> colorScheme.outlineVariant.copy(alpha = 0.7f)
         },
         label = "DrawerTriggerBorderColor",
     )
@@ -699,13 +713,16 @@ fun FlowOptionDrawerTriggerTile(
                         color = containerColorState.value,
                         cornerRadius = outerCorner,
                     )
-                    drawRoundRect(
-                        color = borderColorState.value,
-                        topLeft = borderTopLeft,
-                        size = borderSize,
-                        cornerRadius = innerCorner,
-                        style = borderStroke,
-                    )
+                    val borderColor = borderColorState.value
+                    if (borderColor.alpha > 0f) {
+                        drawRoundRect(
+                            color = borderColor,
+                            topLeft = borderTopLeft,
+                            size = borderSize,
+                            cornerRadius = innerCorner,
+                            style = borderStroke,
+                        )
+                    }
                 }
             }
             .semantics {
@@ -819,8 +836,13 @@ fun FlowOptionDrawerPanel(
     content: @Composable () -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val isInSectionCard = LocalFlowOptionsSectionStyle.current == FlowOptionsSectionStyle.Card
     val activeAccent = accentColor ?: colorScheme.primary
-    val containerColor = colorScheme.surfaceContainerHigh
+    val containerColor = if (isInSectionCard) {
+        colorScheme.surfaceContainerHighest
+    } else {
+        colorScheme.surfaceContainerHigh
+    }
     val borderColor = activeAccent.copy(alpha = 0.55f)
     val bodyShape = if (cornerRadius == 20.dp) ExpandedCardShape else remember(cornerRadius) {
         RoundedCornerShape(cornerRadius)
@@ -991,19 +1013,20 @@ fun FlowOptionToggleTile(
     enabled: Boolean = true,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val isInSectionCard = LocalFlowOptionsSectionStyle.current == FlowOptionsSectionStyle.Card
     val containerColorState = animateColorAsState(
-        targetValue = if (checked) {
-            colorScheme.primaryContainer
-        } else {
-            colorScheme.surfaceContainerLow
+        targetValue = when {
+            checked -> colorScheme.primaryContainer
+            isInSectionCard -> colorScheme.surfaceContainerHigh
+            else -> colorScheme.surfaceContainerLow
         },
         label = "FlowOptionToggleContainerColor",
     )
     val borderColorState = animateColorAsState(
-        targetValue = if (checked) {
-            colorScheme.primary.copy(alpha = 0.45f)
-        } else {
-            colorScheme.outlineVariant.copy(alpha = 0.7f)
+        targetValue = when {
+            isInSectionCard -> Color.Transparent
+            checked -> colorScheme.primary.copy(alpha = 0.45f)
+            else -> colorScheme.outlineVariant.copy(alpha = 0.7f)
         },
         label = "FlowOptionToggleBorderColor",
     )
@@ -1039,13 +1062,16 @@ fun FlowOptionToggleTile(
                         color = containerColorState.value,
                         cornerRadius = outerCorner,
                     )
-                    drawRoundRect(
-                        color = borderColorState.value,
-                        topLeft = borderTopLeft,
-                        size = borderSize,
-                        cornerRadius = innerCorner,
-                        style = borderStroke,
-                    )
+                    val borderColor = borderColorState.value
+                    if (borderColor.alpha > 0f) {
+                        drawRoundRect(
+                            color = borderColor,
+                            topLeft = borderTopLeft,
+                            size = borderSize,
+                            cornerRadius = innerCorner,
+                            style = borderStroke,
+                        )
+                    }
                 }
             }
             .toggleable(
@@ -1156,15 +1182,21 @@ fun FlowOptionActionTile(
     destructive: Boolean = false,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val containerColor = if (destructive) {
-        colorScheme.errorContainer.copy(alpha = 0.45f)
-    } else {
-        colorScheme.surfaceContainerLow
+    val isInSectionCard = LocalFlowOptionsSectionStyle.current == FlowOptionsSectionStyle.Card
+    val containerColor = when {
+        destructive -> colorScheme.errorContainer.copy(alpha = 0.45f)
+        isInSectionCard -> colorScheme.surfaceContainerHigh
+        else -> colorScheme.surfaceContainerLow
     }
-    val borderColor = if (destructive) {
-        colorScheme.error.copy(alpha = 0.4f)
+    val border = if (isInSectionCard) {
+        null
     } else {
-        colorScheme.outlineVariant.copy(alpha = 0.7f)
+        val borderColor = if (destructive) {
+            colorScheme.error.copy(alpha = 0.4f)
+        } else {
+            colorScheme.outlineVariant.copy(alpha = 0.7f)
+        }
+        BorderStroke(1.dp, borderColor)
     }
     val tint = if (destructive) {
         colorScheme.error
@@ -1176,7 +1208,7 @@ fun FlowOptionActionTile(
         modifier = modifier,
         shape = CollapsedTileShape,
         color = containerColor,
-        border = BorderStroke(1.dp, borderColor),
+        border = border,
     ) {
         Row(
             modifier = Modifier

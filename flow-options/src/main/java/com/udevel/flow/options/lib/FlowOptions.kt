@@ -26,6 +26,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -568,62 +569,64 @@ fun FlowOptions(
         Modifier
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(scrollModifier),
-    ) {
-        Column(
-            modifier = Modifier
+    CompositionLocalProvider(LocalFlowOptionsSectionStyle provides sectionStyle) {
+        Box(
+            modifier = modifier
                 .fillMaxWidth()
-                .padding(contentPadding),
-            verticalArrangement = Arrangement.spacedBy(
-                if (sectionStyle == FlowOptionsSectionStyle.Divider) {
-                    sectionSpacing / 2
-                } else {
-                    sectionSpacing
-                },
-            ),
+                .then(scrollModifier),
         ) {
-            sections.fastForEachIndexed { index, section ->
-                key(section.key) {
-                    if (index > 0 && sectionStyle == FlowOptionsSectionStyle.Divider) {
-                        Box(modifier = Modifier.fillMaxWidth()) {
-                            sectionDivider()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(contentPadding),
+                verticalArrangement = Arrangement.spacedBy(
+                    if (sectionStyle == FlowOptionsSectionStyle.Divider) {
+                        sectionSpacing / 2
+                    } else {
+                        sectionSpacing
+                    },
+                ),
+            ) {
+                sections.fastForEachIndexed { index, section ->
+                    key(section.key) {
+                        if (index > 0 && sectionStyle == FlowOptionsSectionStyle.Divider) {
+                            Box(modifier = Modifier.fillMaxWidth()) {
+                                sectionDivider()
+                            }
                         }
-                    }
 
-                    // Keep the section subtree in movable content so switching between Card
-                    // and None/Divider preserves remembered item and nested-layout state.
-                    val movableSectionBody = remember(viewportRef) {
-                        movableContentOf<FlowOptionSectionRenderParams> { params ->
-                            FlowOptionSectionBody(
-                                params = params,
-                                viewportRef = viewportRef,
-                            )
+                        // Keep the section subtree in movable content so switching between Card
+                        // and None/Divider preserves remembered item and nested-layout state.
+                        val movableSectionBody = remember(viewportRef) {
+                            movableContentOf<FlowOptionSectionRenderParams> { params ->
+                                FlowOptionSectionBody(
+                                    params = params,
+                                    viewportRef = viewportRef,
+                                )
+                            }
                         }
-                    }
-                    val sectionParams = FlowOptionSectionRenderParams(
-                        section = section,
-                        state = state,
-                        expansionStyle = expansionStyle,
-                        headerSpacing = headerSpacing,
-                        itemHorizontalSpacing = itemHorizontalSpacing,
-                        itemVerticalSpacing = itemVerticalSpacing,
-                        drawerTopSpacing = drawerTopSpacing,
-                        itemVerticalAlignment = itemVerticalAlignment,
-                        boundsTransform = boundsTransform,
-                        autoBringIntoView = autoBringIntoView,
-                        resolvedScrollState = resolvedScrollState,
-                        bringIntoViewPaddingPx = bringIntoViewPaddingPx,
-                    )
+                        val sectionParams = FlowOptionSectionRenderParams(
+                            section = section,
+                            state = state,
+                            expansionStyle = expansionStyle,
+                            headerSpacing = headerSpacing,
+                            itemHorizontalSpacing = itemHorizontalSpacing,
+                            itemVerticalSpacing = itemVerticalSpacing,
+                            drawerTopSpacing = drawerTopSpacing,
+                            itemVerticalAlignment = itemVerticalAlignment,
+                            boundsTransform = boundsTransform,
+                            autoBringIntoView = autoBringIntoView,
+                            resolvedScrollState = resolvedScrollState,
+                            bringIntoViewPaddingPx = bringIntoViewPaddingPx,
+                        )
 
-                    if (sectionStyle == FlowOptionsSectionStyle.Card) {
-                        sectionCard {
+                        if (sectionStyle == FlowOptionsSectionStyle.Card) {
+                            sectionCard {
+                                movableSectionBody(sectionParams)
+                            }
+                        } else {
                             movableSectionBody(sectionParams)
                         }
-                    } else {
-                        movableSectionBody(sectionParams)
                     }
                 }
             }
@@ -988,6 +991,8 @@ private data class ParentFlowOption(
 )
 
 private val LocalParentFlowOption = staticCompositionLocalOf<ParentFlowOption?> { null }
+
+internal val LocalFlowOptionsSectionStyle = compositionLocalOf { FlowOptionsSectionStyle.Divider }
 
 @Stable
 private class BringIntoViewHandle(
