@@ -770,6 +770,86 @@ class FlowOptionComponentsTest {
         onNodeWithTag("draft_value").assert(hasText("Unsaved Edit"))
     }
 
+    @Test
+    fun togglingFlowOptionToggleTileKeepsWidthAndTitleUnclipped() = runComposeUiTest {
+        var checked by mutableStateOf(false)
+
+        setContent {
+            MaterialTheme {
+                FlowOptions(
+                    modifier = Modifier.width(360.dp),
+                    state = rememberFlowOptionsState(),
+                    expansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
+                    autoBringIntoView = false,
+                    scrollable = false,
+                ) {
+                    section(key = "alerts") {
+                        item(key = "notify") {
+                            FlowOptionToggleTile(
+                                title = "Notifications",
+                                icon = Icons.Rounded.DarkMode,
+                                checked = checked,
+                                onCheckedChange = { checked = it },
+                                modifier = Modifier.testTag("toggle_notify"),
+                            )
+                        }
+                        item(key = "sibling") {
+                            FlowOptionToggleTile(
+                                title = "Sounds",
+                                checked = false,
+                                onCheckedChange = {},
+                                modifier = Modifier.testTag("toggle_sibling"),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        waitForIdle()
+        val uncheckedTile = onNodeWithTag("toggle_notify", useUnmergedTree = true)
+            .fetchSemanticsNode().unclippedBoundsInRoot()
+        val uncheckedTitle = onNodeWithText("Notifications", useUnmergedTree = true)
+            .fetchSemanticsNode().unclippedBoundsInRoot()
+        val uncheckedSibling = onNodeWithTag("toggle_sibling", useUnmergedTree = true)
+            .fetchSemanticsNode().unclippedBoundsInRoot()
+
+        var firstFailure: String? = null
+        fun recordCheck(condition: Boolean, message: () -> String) {
+            if (!condition && firstFailure == null) {
+                firstFailure = message()
+            }
+        }
+
+        mainClock.autoAdvance = false
+        runOnIdle { checked = true }
+        for (frame in 1..20) {
+            mainClock.advanceTimeByFrame()
+            val tile = onNodeWithTag("toggle_notify", useUnmergedTree = true)
+                .fetchSemanticsNode().unclippedBoundsInRoot()
+            val title = onNodeWithText("Notifications", useUnmergedTree = true)
+                .fetchSemanticsNode().unclippedBoundsInRoot()
+            val sibling = onNodeWithTag("toggle_sibling", useUnmergedTree = true)
+                .fetchSemanticsNode().unclippedBoundsInRoot()
+
+            recordCheck(abs(tile.width - uncheckedTile.width) <= 1f) {
+                "Frame $frame: toggle tile width changed on check " +
+                    "(unchecked=${uncheckedTile.width}, current=${tile.width})"
+            }
+            recordCheck(abs(title.width - uncheckedTitle.width) <= 1f) {
+                "Frame $frame: toggle title width changed or clipped on check " +
+                    "(unchecked=${uncheckedTitle.width}, current=${title.width})"
+            }
+            recordCheck(abs(sibling.left - uncheckedSibling.left) <= 1f) {
+                "Frame $frame: sibling tile shifted horizontally when toggling " +
+                    "(unchecked=${uncheckedSibling.left}, current=${sibling.left})"
+            }
+        }
+        mainClock.autoAdvance = true
+        waitForIdle()
+        firstFailure?.let { throw AssertionError(it) }
+    }
+
     private fun SemanticsNode.unclippedBoundsInRoot(): Rect =
         Rect(positionInRoot, size.toSize())
 }
