@@ -24,8 +24,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathBuilder
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -58,8 +61,11 @@ import com.udevel.flow.options.lib.FlowOptionDrawerPanel
 import com.udevel.flow.options.lib.FlowOptionDrawerTriggerTile
 import com.udevel.flow.options.lib.FlowOptionSectionCard
 import com.udevel.flow.options.lib.FlowOptionSectionDivider
+import com.udevel.flow.options.lib.FlowOptionSectionHeader
+import com.udevel.flow.options.lib.FlowOptionSectionHeaderColors
 import com.udevel.flow.options.lib.FlowOptionToggleTile
 import com.udevel.flow.options.lib.FlowOptions
+import com.udevel.flow.options.lib.FlowOptionsDefaults
 import com.udevel.flow.options.lib.FlowOptionsExpansionMode
 import com.udevel.flow.options.lib.FlowOptionsExpansionStyle
 import com.udevel.flow.options.lib.FlowOptionsSectionStyle
@@ -1252,6 +1258,243 @@ class FlowOptionComponentsTest {
             sampleBottomEdge = true,
             label = "open FlowOptionDrawerPanel in Card mode",
         )
+    }
+
+    @SdkSuppress(minSdkVersion = Build.VERSION_CODES.O)
+    @Test
+    fun sectionHeaderRendersDefaultColorsInLightTheme() {
+        assertSectionHeaderDefaultRendering(lightColorScheme())
+    }
+
+    @SdkSuppress(minSdkVersion = Build.VERSION_CODES.O)
+    @Test
+    fun sectionHeaderRendersDefaultColorsInDarkTheme() {
+        assertSectionHeaderDefaultRendering(darkColorScheme())
+    }
+
+    @SdkSuppress(minSdkVersion = Build.VERSION_CODES.O)
+    @Test
+    fun sectionHeaderSupportsIndependentColorOverrides() = runComposeUiTest {
+        val colorScheme = lightColorScheme()
+        val customTitleColor = Color(0xFF008844)
+        val customIconTint = Color(0xFFCC2222)
+        val customSubtitleColor = Color(0xFF1155CC)
+
+        lateinit var density: Density
+        lateinit var defaultColors: FlowOptionSectionHeaderColors
+        lateinit var titleOverrideColors: FlowOptionSectionHeaderColors
+        lateinit var iconOverrideColors: FlowOptionSectionHeaderColors
+        lateinit var subtitleOverrideColors: FlowOptionSectionHeaderColors
+
+        setContent {
+            density = LocalDensity.current
+            MaterialTheme(colorScheme = colorScheme) {
+                defaultColors = FlowOptionsDefaults.sectionHeaderColors()
+                titleOverrideColors = FlowOptionsDefaults.sectionHeaderColors(titleColor = customTitleColor)
+                iconOverrideColors = FlowOptionsDefaults.sectionHeaderColors(iconTint = customIconTint)
+                subtitleOverrideColors = FlowOptionsDefaults.sectionHeaderColors(subtitleColor = customSubtitleColor)
+
+                Surface(color = colorScheme.surface) {
+                    Column(modifier = Modifier.width(320.dp)) {
+                        // Exercise original 5-parameter positional overload compatibility.
+                        FlowOptionSectionHeader(
+                            "████ Positional",
+                            Modifier.testTag("header_positional"),
+                            "████ Subtitle",
+                            SolidSquareIcon,
+                            { Text("Action") },
+                        )
+                        // titleColor override: iconTint follows titleColor when omitted.
+                        FlowOptionSectionHeader(
+                            title = "████ Title override",
+                            modifier = Modifier.testTag("header_title_override"),
+                            subtitle = "████ Subtitle",
+                            icon = SolidSquareIcon,
+                            colors = titleOverrideColors,
+                        )
+                        // iconTint-only override: title and subtitle keep defaults.
+                        FlowOptionSectionHeader(
+                            title = "████ Icon override",
+                            modifier = Modifier.testTag("header_icon_override"),
+                            subtitle = "████ Subtitle",
+                            icon = SolidSquareIcon,
+                            colors = iconOverrideColors,
+                        )
+                        // subtitleColor-only override: title and icon keep defaults.
+                        FlowOptionSectionHeader(
+                            title = "████ Subtitle override",
+                            modifier = Modifier.testTag("header_subtitle_override"),
+                            subtitle = "████ Subtitle",
+                            icon = SolidSquareIcon,
+                            colors = subtitleOverrideColors,
+                        )
+                    }
+                }
+            }
+        }
+
+        waitForIdle()
+
+        assertEquals(colorScheme.onPrimaryContainer, defaultColors.titleColor)
+        assertEquals(colorScheme.onSurfaceVariant, defaultColors.subtitleColor)
+        assertEquals(colorScheme.onPrimaryContainer, defaultColors.iconTint)
+
+        assertEquals(customTitleColor, titleOverrideColors.titleColor)
+        assertEquals(colorScheme.onSurfaceVariant, titleOverrideColors.subtitleColor)
+        assertEquals(customTitleColor, titleOverrideColors.iconTint)
+
+        assertEquals(colorScheme.onPrimaryContainer, iconOverrideColors.titleColor)
+        assertEquals(colorScheme.onSurfaceVariant, iconOverrideColors.subtitleColor)
+        assertEquals(customIconTint, iconOverrideColors.iconTint)
+
+        assertEquals(colorScheme.onPrimaryContainer, subtitleOverrideColors.titleColor)
+        assertEquals(customSubtitleColor, subtitleOverrideColors.subtitleColor)
+        assertEquals(colorScheme.onPrimaryContainer, subtitleOverrideColors.iconTint)
+
+        onNodeWithTag("header_positional", useUnmergedTree = true).assertSectionHeaderColors(
+            density = density,
+            expectedIconTint = colorScheme.onPrimaryContainer,
+            expectedTitleColor = colorScheme.onPrimaryContainer,
+            expectedSubtitleColor = colorScheme.onSurfaceVariant,
+            label = "positional 5-arg FlowOptionSectionHeader",
+        )
+        onNodeWithTag("header_title_override", useUnmergedTree = true).assertSectionHeaderColors(
+            density = density,
+            expectedIconTint = customTitleColor,
+            expectedTitleColor = customTitleColor,
+            expectedSubtitleColor = colorScheme.onSurfaceVariant,
+            label = "titleColor-only override FlowOptionSectionHeader",
+        )
+        onNodeWithTag("header_icon_override", useUnmergedTree = true).assertSectionHeaderColors(
+            density = density,
+            expectedIconTint = customIconTint,
+            expectedTitleColor = colorScheme.onPrimaryContainer,
+            expectedSubtitleColor = colorScheme.onSurfaceVariant,
+            label = "iconTint-only override FlowOptionSectionHeader",
+        )
+        onNodeWithTag("header_subtitle_override", useUnmergedTree = true).assertSectionHeaderColors(
+            density = density,
+            expectedIconTint = colorScheme.onPrimaryContainer,
+            expectedTitleColor = colorScheme.onPrimaryContainer,
+            expectedSubtitleColor = customSubtitleColor,
+            label = "subtitleColor-only override FlowOptionSectionHeader",
+        )
+    }
+
+    private fun assertSectionHeaderDefaultRendering(colorScheme: ColorScheme) = runComposeUiTest {
+        lateinit var density: Density
+        lateinit var resolvedDefaults: FlowOptionSectionHeaderColors
+
+        setContent {
+            density = LocalDensity.current
+            MaterialTheme(colorScheme = colorScheme) {
+                resolvedDefaults = FlowOptionsDefaults.sectionHeaderColors()
+                Surface(color = colorScheme.surface) {
+                    FlowOptionSectionHeader(
+                        title = "████ Appearance",
+                        modifier = Modifier
+                            .width(320.dp)
+                            .testTag("section_header_default"),
+                        subtitle = "████ Theme and palette",
+                        icon = SolidSquareIcon,
+                    )
+                }
+            }
+        }
+
+        waitForIdle()
+
+        assertEquals(colorScheme.onPrimaryContainer, resolvedDefaults.titleColor)
+        assertEquals(colorScheme.onSurfaceVariant, resolvedDefaults.subtitleColor)
+        assertEquals(colorScheme.onPrimaryContainer, resolvedDefaults.iconTint)
+
+        onNodeWithTag("section_header_default", useUnmergedTree = true).assertSectionHeaderColors(
+            density = density,
+            expectedIconTint = colorScheme.onPrimaryContainer,
+            expectedTitleColor = colorScheme.onPrimaryContainer,
+            expectedSubtitleColor = colorScheme.onSurfaceVariant,
+            disallowedColor = colorScheme.primary,
+            label = "default FlowOptionSectionHeader",
+        )
+    }
+
+    private fun SemanticsNodeInteraction.assertSectionHeaderColors(
+        density: Density,
+        expectedIconTint: Color,
+        expectedTitleColor: Color,
+        expectedSubtitleColor: Color,
+        disallowedColor: Color? = null,
+        label: String,
+    ) {
+        val pixels = captureToImage().toPixelMap()
+        val iconCenterX = with(density) { (4.dp + 9.dp).roundToPx() }
+            .coerceIn(0, pixels.width - 1)
+        val iconCenterY = pixels.height / 2
+        val iconPixel = pixels[iconCenterX, iconCenterY]
+        assertTrue(
+            "$label icon pixel at ($iconCenterX, $iconCenterY) was $iconPixel, expected $expectedIconTint",
+            iconPixel.isCloseTo(expectedIconTint),
+        )
+
+        val textStartX = with(density) { (4.dp + 18.dp + 8.dp).roundToPx() }
+            .coerceIn(0, pixels.width - 1)
+        val textEndX = (textStartX + with(density) { 80.dp.roundToPx() })
+            .coerceAtMost(pixels.width - 1)
+        val midY = pixels.height / 2
+
+        val titlePixels = buildList {
+            for (y in 0 until midY) {
+                for (x in textStartX..textEndX) {
+                    add(pixels[x, y])
+                }
+            }
+        }
+        assertTrue(
+            "$label expected title pixels matching $expectedTitleColor in top text band",
+            titlePixels.any { it.isCloseTo(expectedTitleColor) },
+        )
+
+        val subtitlePixels = buildList {
+            for (y in midY until pixels.height) {
+                for (x in textStartX..textEndX) {
+                    add(pixels[x, y])
+                }
+            }
+        }
+        assertTrue(
+            "$label expected subtitle pixels matching $expectedSubtitleColor in bottom text band",
+            subtitlePixels.any { it.isCloseTo(expectedSubtitleColor) },
+        )
+
+        if (disallowedColor != null) {
+            assertTrue(
+                "$label icon should not render in disallowed color $disallowedColor",
+                !iconPixel.isCloseTo(disallowedColor),
+            )
+            assertTrue(
+                "$label title should not render in disallowed color $disallowedColor",
+                titlePixels.none { it.isCloseTo(disallowedColor) },
+            )
+        }
+    }
+
+    private companion object {
+        val SolidSquareIcon: ImageVector = ImageVector.Builder(
+            name = "SolidSquare",
+            defaultWidth = 24.dp,
+            defaultHeight = 24.dp,
+            viewportWidth = 24f,
+            viewportHeight = 24f,
+        ).addPath(
+            pathData = PathBuilder()
+                .moveTo(0f, 0f)
+                .lineTo(24f, 0f)
+                .lineTo(24f, 24f)
+                .lineTo(0f, 24f)
+                .close()
+                .nodes,
+            fill = SolidColor(Color.White),
+        ).build()
     }
 
     private fun SemanticsNodeInteraction.assertTileSurfaceAndBorder(
