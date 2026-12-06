@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.DensitySmall
 import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Notifications
@@ -130,12 +132,13 @@ private enum class ProxyMode(val label: String) {
 
 @Composable
 fun FlowOptionsSampleApp(
+    initialThemeMode: AppThemeMode = AppThemeMode.System,
     initialExpandedKeys: Set<Any> = emptySet(),
     initialExpansionStyle: FlowOptionsExpansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
     initialSectionStyle: FlowOptionsSectionStyle = FlowOptionsSectionStyle.Divider,
     initialNestedExpandedKeys: Set<Any> = emptySet(),
 ) {
-    var themeMode by rememberSaveable { mutableStateOf(AppThemeMode.System) }
+    var themeMode by rememberSaveable { mutableStateOf(initialThemeMode) }
     var accentPreset by rememberSaveable { mutableStateOf(AccentPreset.Indigo) }
 
     FlowOptionsSampleTheme(
@@ -265,6 +268,31 @@ fun FlowOptionsSampleScreen(
                     }
                 },
                 actions = {
+                    val isDarkTheme = when (themeMode) {
+                        AppThemeMode.System -> isSystemInDarkTheme()
+                        AppThemeMode.Light -> false
+                        AppThemeMode.Dark -> true
+                    }
+                    IconButton(
+                        onClick = {
+                            onThemeModeChange(
+                                if (isDarkTheme) AppThemeMode.Light else AppThemeMode.Dark,
+                            )
+                        },
+                    ) {
+                        Icon(
+                            imageVector = if (isDarkTheme) {
+                                Icons.Rounded.LightMode
+                            } else {
+                                Icons.Rounded.DarkMode
+                            },
+                            contentDescription = if (isDarkTheme) {
+                                "Switch to light mode"
+                            } else {
+                                "Switch to dark mode"
+                            },
+                        )
+                    }
                     if (flowOptionsState.hasExpandedItems) {
                         IconButton(
                             onClick = {
