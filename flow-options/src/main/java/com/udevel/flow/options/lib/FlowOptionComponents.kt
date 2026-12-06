@@ -55,11 +55,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ApproachLayoutModifierNode
 import androidx.compose.ui.layout.ApproachMeasureScope
+import androidx.compose.ui.layout.HorizontalAlignmentLine
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.layout.Measured
+import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.InspectorInfo
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.expand
@@ -77,6 +80,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
+import kotlin.math.min
 
 private val CollapsedTileShape = RoundedCornerShape(14.dp)
 private val ExpandedCardShape = RoundedCornerShape(20.dp)
@@ -218,6 +222,37 @@ internal class EndAnchoredSpacedArrangement(
 }
 
 private val CardHeaderArrangement = EndAnchoredSpacedArrangement(10.dp)
+
+private val TileTitleVerticalCenter = HorizontalAlignmentLine(merger = ::min)
+
+private val VerticalCenterAlignmentBlock: (Measured) -> Int = { it.measuredHeight / 2 }
+
+private class TileTitleVerticalCenterNode : Modifier.Node(), LayoutModifierNode {
+    override fun MeasureScope.measure(
+        measurable: Measurable,
+        constraints: Constraints,
+    ): MeasureResult {
+        val placeable = measurable.measure(constraints)
+        return layout(
+            width = placeable.width,
+            height = placeable.height,
+            alignmentLines = mapOf(TileTitleVerticalCenter to placeable.height / 2),
+        ) {
+            placeable.placeRelative(0, 0)
+        }
+    }
+}
+
+private data object TileTitleVerticalCenterElement : ModifierNodeElement<TileTitleVerticalCenterNode>() {
+    override fun create(): TileTitleVerticalCenterNode = TileTitleVerticalCenterNode()
+    override fun update(node: TileTitleVerticalCenterNode) = Unit
+    override fun InspectorInfo.inspectableProperties() {
+        name = "provideTileTitleVerticalCenter"
+    }
+}
+
+private fun Modifier.provideTileTitleVerticalCenter(): Modifier =
+    this then TileTitleVerticalCenterElement
 
 /**
  * Color configuration for [FlowOptionSectionHeader].
@@ -465,15 +500,6 @@ fun FlowOptionCard(
     }
     val verticalPadding = if (compact) 8.dp else 12.dp
     val horizontalPadding = if (compact) 12.dp else 14.dp
-    val titleStyle = MaterialTheme.typography.labelLarge
-    val iconTopPadding = with(LocalDensity.current) {
-        val lineHeightDp = if (titleStyle.lineHeight.isSp) {
-            titleStyle.lineHeight.toDp()
-        } else {
-            20.dp
-        }
-        ((lineHeightDp - 18.dp) / 2).coerceAtLeast(0.dp)
-    }
 
     Column(
         modifier = modifier
@@ -555,35 +581,38 @@ fun FlowOptionCard(
                 // Keep the leading icon anchored to the title line with a fixed 18.dp layout
                 // footprint so neither multi-line expanded subtitles nor early expansion frames
                 // shift the icon or clip the title against the trailing chevron.
-                Box(modifier = Modifier.padding(top = iconTopPadding)) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = iconTint,
-                        modifier = Modifier
-                            .size(18.dp)
-                            .drawBehind {
-                                val haloAlpha = iconHaloAlphaState.value
-                                if (haloAlpha > 0f) {
-                                    drawCircle(
-                                        color = iconTint.copy(alpha = haloAlpha),
-                                        radius = 14.dp.toPx(),
-                                    )
-                                }
-                            },
-                    )
-                }
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier
+                        .alignBy(VerticalCenterAlignmentBlock)
+                        .size(18.dp)
+                        .drawBehind {
+                            val haloAlpha = iconHaloAlphaState.value
+                            if (haloAlpha > 0f) {
+                                drawCircle(
+                                    color = iconTint.copy(alpha = haloAlpha),
+                                    radius = 14.dp.toPx(),
+                                )
+                            }
+                        },
+                )
             }
 
             Column(
-                modifier = if (isExpanded) {
-                    Modifier
-                        .weight(1f)
-                        .clipToBounds()
-                        .measureAtLookaheadWidth()
-                } else {
-                    Modifier.weight(1f, fill = false)
-                },
+                modifier = Modifier
+                    .alignBy(TileTitleVerticalCenter)
+                    .then(
+                        if (isExpanded) {
+                            Modifier
+                                .weight(1f)
+                                .clipToBounds()
+                                .measureAtLookaheadWidth()
+                        } else {
+                            Modifier.weight(1f, fill = false)
+                        },
+                    ),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -591,12 +620,12 @@ fun FlowOptionCard(
                 ) {
                     Text(
                         text = title,
-                        modifier = if (badge != null) {
+                        modifier = (if (badge != null) {
                             Modifier.weight(1f, fill = false)
                         } else {
                             Modifier
-                        },
-                        style = titleStyle,
+                        }).provideTileTitleVerticalCenter(),
+                        style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Medium,
                         color = if (enabled) {
                             colorScheme.onSurface
@@ -632,18 +661,17 @@ fun FlowOptionCard(
                 }
             }
 
-            Box(modifier = Modifier.padding(top = iconTopPadding)) {
-                Icon(
-                    imageVector = FlowOptionIcons.ExpandMore,
-                    contentDescription = if (isExpanded) "Collapse $title" else "Expand $title",
-                    tint = colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .size(18.dp)
-                        .graphicsLayer {
-                            rotationZ = chevronRotationState.value
-                        },
-                )
-            }
+            Icon(
+                imageVector = FlowOptionIcons.ExpandMore,
+                contentDescription = if (isExpanded) "Collapse $title" else "Expand $title",
+                tint = colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .alignBy(VerticalCenterAlignmentBlock)
+                    .size(18.dp)
+                    .graphicsLayer {
+                        rotationZ = chevronRotationState.value
+                    },
+            )
         }
 
         AnimatedVisibility(
@@ -796,7 +824,7 @@ fun FlowOptionDrawerTriggerTile(
                 horizontal = if (compact) 12.dp else 14.dp,
                 vertical = if (compact) 8.dp else 12.dp,
             ),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (icon != null) {
@@ -808,18 +836,25 @@ fun FlowOptionDrawerTriggerTile(
                 } else {
                     accentColor ?: colorScheme.onSurfaceVariant
                 },
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier
+                    .alignBy(VerticalCenterAlignmentBlock)
+                    .size(18.dp),
             )
         }
 
-        Column(modifier = Modifier.weight(1f, fill = false)) {
+        Column(
+            modifier = Modifier
+                .alignBy(TileTitleVerticalCenter)
+                .weight(1f, fill = false),
+        ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
                     text = title,
-                    modifier = if (badge != null) Modifier.weight(1f, fill = false) else Modifier,
+                    modifier = (if (badge != null) Modifier.weight(1f, fill = false) else Modifier)
+                        .provideTileTitleVerticalCenter(),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Medium,
                     color = if (enabled) {
@@ -850,6 +885,7 @@ fun FlowOptionDrawerTriggerTile(
             contentDescription = if (isExpanded) "Collapse $title" else "Expand $title",
             tint = if (isExpanded) activeAccent else colorScheme.onSurfaceVariant,
             modifier = Modifier
+                .alignBy(VerticalCenterAlignmentBlock)
                 .size(18.dp)
                 .graphicsLayer {
                     rotationZ = chevronRotationState.value
@@ -1129,7 +1165,7 @@ fun FlowOptionToggleTile(
                 horizontal = if (compact) 12.dp else 14.dp,
                 vertical = if (compact) 8.dp else 12.dp,
             ),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (icon != null) {
@@ -1141,13 +1177,20 @@ fun FlowOptionToggleTile(
                 } else {
                     colorScheme.onSurfaceVariant
                 },
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier
+                    .alignBy(VerticalCenterAlignmentBlock)
+                    .size(18.dp),
             )
         }
 
-        Column(modifier = Modifier.weight(1f, fill = false)) {
+        Column(
+            modifier = Modifier
+                .alignBy(TileTitleVerticalCenter)
+                .weight(1f, fill = false),
+        ) {
             Text(
                 text = title,
+                modifier = Modifier.provideTileTitleVerticalCenter(),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Medium,
                 color = contentColor,
@@ -1169,6 +1212,7 @@ fun FlowOptionToggleTile(
         // from the title or shifts sibling tiles horizontally in the flow row.
         Box(
             modifier = Modifier
+                .alignBy(VerticalCenterAlignmentBlock)
                 .size(18.dp)
                 .drawWithCache {
                     val strokePx = 1.5.dp.toPx()
@@ -1267,7 +1311,7 @@ fun FlowOptionActionTile(
                     horizontal = if (compact) 12.dp else 14.dp,
                     vertical = if (compact) 8.dp else 12.dp,
                 ),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (icon != null) {
@@ -1275,12 +1319,15 @@ fun FlowOptionActionTile(
                     imageVector = icon,
                     contentDescription = null,
                     tint = tint,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier
+                        .alignBy(VerticalCenterAlignmentBlock)
+                        .size(18.dp),
                 )
             }
-            Column {
+            Column(modifier = Modifier.alignBy(TileTitleVerticalCenter)) {
                 Text(
                     text = title,
+                    modifier = Modifier.provideTileTitleVerticalCenter(),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Medium,
                     color = tint,
