@@ -1,11 +1,26 @@
 package com.udevel.flow.options.ui.theme
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.graphics.Color as AndroidColor
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+
+// Match androidx.activity.EdgeToEdge default scrims so API 24-28 navigation bars stay legible
+// when the user switches the app theme independently of the system theme.
+private val DefaultLightScrim = AndroidColor.argb(0xe6, 0xFF, 0xFF, 0xFF)
+private val DefaultDarkScrim = AndroidColor.argb(0x80, 0x1b, 0x1b, 0x1b)
 
 enum class AppThemeMode(val label: String, val description: String) {
     System("System", "Follow device appearance"),
@@ -81,6 +96,32 @@ fun FlowOptionsSampleTheme(
         AppThemeMode.Dark -> true
     }
 
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        DisposableEffect(view, darkTheme) {
+            val activity = view.context.findActivity()
+            if (activity is ComponentActivity) {
+                activity.enableEdgeToEdge(
+                    statusBarStyle = if (darkTheme) {
+                        SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                    },
+                    navigationBarStyle = if (darkTheme) {
+                        SystemBarStyle.dark(DefaultDarkScrim)
+                    } else {
+                        SystemBarStyle.light(DefaultLightScrim, DefaultDarkScrim)
+                    },
+                )
+            } else if (activity != null) {
+                val insetsController = WindowCompat.getInsetsController(activity.window, view)
+                insetsController.isAppearanceLightStatusBars = !darkTheme
+                insetsController.isAppearanceLightNavigationBars = !darkTheme
+            }
+            onDispose {}
+        }
+    }
+
     val colorScheme = if (darkTheme) {
         darkColorScheme(
             primary = accentPreset.primaryDark,
@@ -99,4 +140,10 @@ fun FlowOptionsSampleTheme(
         colorScheme = colorScheme,
         content = content,
     )
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

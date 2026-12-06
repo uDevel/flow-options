@@ -1,14 +1,21 @@
 package com.udevel.flow.options
 
+import android.os.Build
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -16,6 +23,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -25,7 +35,9 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -34,21 +46,27 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.filters.SdkSuppress
+import com.udevel.flow.options.lib.FlowOptionActionTile
 import com.udevel.flow.options.lib.FlowOptionCard
+import com.udevel.flow.options.lib.FlowOptionDrawerPanel
 import com.udevel.flow.options.lib.FlowOptionDrawerTriggerTile
 import com.udevel.flow.options.lib.FlowOptionSectionCard
 import com.udevel.flow.options.lib.FlowOptionSectionDivider
 import com.udevel.flow.options.lib.FlowOptionToggleTile
 import com.udevel.flow.options.lib.FlowOptions
+import com.udevel.flow.options.lib.FlowOptionsExpansionMode
 import com.udevel.flow.options.lib.FlowOptionsExpansionStyle
 import com.udevel.flow.options.lib.FlowOptionsSectionStyle
 import com.udevel.flow.options.lib.FlowOptionsState
 import com.udevel.flow.options.lib.rememberFlowOptionsState
 import kotlin.math.abs
+import kotlin.math.ceil
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -849,6 +867,436 @@ class FlowOptionComponentsTest {
         waitForIdle()
         firstFailure?.let { throw AssertionError(it) }
     }
+
+    @SdkSuppress(minSdkVersion = Build.VERSION_CODES.O)
+    @Test
+    fun cardSectionStyleRendersTonalSurfacesAndBordersInLightTheme() {
+        assertCardTonalRendering(lightColorScheme())
+    }
+
+    @SdkSuppress(minSdkVersion = Build.VERSION_CODES.O)
+    @Test
+    fun cardSectionStyleRendersTonalSurfacesAndBordersInDarkTheme() {
+        assertCardTonalRendering(darkColorScheme())
+    }
+
+    @SdkSuppress(minSdkVersion = Build.VERSION_CODES.O)
+    @Test
+    fun nestedNonCardFlowOptionsAndRuntimeSectionStyleSwitchUpdateTonalStyling() = runComposeUiTest {
+        val colorScheme = lightColorScheme()
+        var sectionStyle by mutableStateOf(FlowOptionsSectionStyle.Card)
+        val outerState = FlowOptionsState(
+            initialExpandedKeys = setOf("outer_expanded"),
+            initialExpansionMode = FlowOptionsExpansionMode.Multiple,
+        )
+        val nestedNoneState = FlowOptionsState()
+        val nestedDividerState = FlowOptionsState()
+        lateinit var density: Density
+
+        setContent {
+            density = LocalDensity.current
+            MaterialTheme(colorScheme = colorScheme) {
+                Surface(color = colorScheme.surface) {
+                    FlowOptions(
+                        modifier = Modifier.width(360.dp),
+                        state = outerState,
+                        expansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
+                        autoBringIntoView = false,
+                        scrollable = false,
+                        sectionStyle = sectionStyle,
+                    ) {
+                        section(key = "outer", title = "Outer") {
+                            item(key = "outer_resting") {
+                                FlowOptionCard(
+                                    title = "Resting",
+                                    isExpanded = isExpanded,
+                                    onToggle = ::toggle,
+                                    modifier = Modifier.testTag("outer_resting"),
+                                ) {
+                                    Text("Resting details")
+                                }
+                            }
+                            item(key = "outer_expanded") {
+                                FlowOptionCard(
+                                    title = "Expanded",
+                                    isExpanded = isExpanded,
+                                    onToggle = ::toggle,
+                                    modifier = Modifier.testTag("outer_expanded"),
+                                ) {
+                                    Column {
+                                        FlowOptions(
+                                            state = nestedNoneState,
+                                            expansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
+                                            autoBringIntoView = false,
+                                            scrollable = false,
+                                            contentPadding = PaddingValues(0.dp),
+                                            sectionStyle = FlowOptionsSectionStyle.None,
+                                        ) {
+                                            section(key = "nested_none") {
+                                                item(key = "nested_none_tile") {
+                                                    FlowOptionCard(
+                                                        title = "Nested None",
+                                                        isExpanded = isExpanded,
+                                                        onToggle = ::toggle,
+                                                        modifier = Modifier.testTag("nested_none_tile"),
+                                                    ) {
+                                                        Text("Nested None content")
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        Spacer(Modifier.height(8.dp))
+                                        FlowOptions(
+                                            state = nestedDividerState,
+                                            expansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
+                                            autoBringIntoView = false,
+                                            scrollable = false,
+                                            contentPadding = PaddingValues(0.dp),
+                                            sectionStyle = FlowOptionsSectionStyle.Divider,
+                                        ) {
+                                            section(key = "nested_divider") {
+                                                item(key = "nested_divider_tile") {
+                                                    FlowOptionCard(
+                                                        title = "Nested Divider",
+                                                        isExpanded = isExpanded,
+                                                        onToggle = ::toggle,
+                                                        modifier = Modifier.testTag("nested_divider_tile"),
+                                                    ) {
+                                                        Text("Nested Divider content")
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        waitForIdle()
+        val restingBorderOnLow = colorScheme.outlineVariant.copy(alpha = 0.7f)
+            .compositeOver(colorScheme.surfaceContainerLow)
+        val expandedAccentOnHighest = colorScheme.primary.copy(alpha = 0.55f)
+            .compositeOver(colorScheme.surfaceContainerHighest)
+        val expandedAccentOnHigh = colorScheme.primary.copy(alpha = 0.55f)
+            .compositeOver(colorScheme.surfaceContainerHigh)
+
+        // Outer Card mode: tonal borderless resting tile, surfaceContainerHighest expanded card,
+        // while nested None/Divider containers keep their outlined surfaceContainerLow styling.
+        onNodeWithTag("outer_resting", useUnmergedTree = true).assertTileSurfaceAndBorder(
+            density = density,
+            expectedFill = colorScheme.surfaceContainerHigh,
+            expectedBorder = null,
+            label = "outer_resting in Card mode",
+        )
+        onNodeWithTag("outer_expanded", useUnmergedTree = true).assertTileSurfaceAndBorder(
+            density = density,
+            expectedFill = colorScheme.surfaceContainerHighest,
+            expectedBorder = expandedAccentOnHighest,
+            borderWidthDp = 1.5.dp,
+            label = "outer_expanded in Card mode",
+        )
+        onNodeWithTag("nested_none_tile", useUnmergedTree = true).assertTileSurfaceAndBorder(
+            density = density,
+            expectedFill = colorScheme.surfaceContainerLow,
+            expectedBorder = restingBorderOnLow,
+            label = "nested_none_tile inside Card mode",
+        )
+        onNodeWithTag("nested_divider_tile", useUnmergedTree = true).assertTileSurfaceAndBorder(
+            density = density,
+            expectedFill = colorScheme.surfaceContainerLow,
+            expectedBorder = restingBorderOnLow,
+            label = "nested_divider_tile inside Card mode",
+        )
+
+        // Runtime switch to Divider mode updates outer tiles while keeping nested tiles outlined.
+        runOnIdle { sectionStyle = FlowOptionsSectionStyle.Divider }
+        waitForIdle()
+
+        onNodeWithTag("outer_resting", useUnmergedTree = true).assertTileSurfaceAndBorder(
+            density = density,
+            expectedFill = colorScheme.surfaceContainerLow,
+            expectedBorder = restingBorderOnLow,
+            label = "outer_resting after switching to Divider mode",
+        )
+        onNodeWithTag("outer_expanded", useUnmergedTree = true).assertTileSurfaceAndBorder(
+            density = density,
+            expectedFill = colorScheme.surfaceContainerHigh,
+            expectedBorder = expandedAccentOnHigh,
+            borderWidthDp = 1.5.dp,
+            label = "outer_expanded after switching to Divider mode",
+        )
+        onNodeWithTag("nested_none_tile", useUnmergedTree = true).assertTileSurfaceAndBorder(
+            density = density,
+            expectedFill = colorScheme.surfaceContainerLow,
+            expectedBorder = restingBorderOnLow,
+            label = "nested_none_tile after switching outer to Divider mode",
+        )
+
+        // Runtime switch back to Card mode restores borderless tonal styling.
+        runOnIdle { sectionStyle = FlowOptionsSectionStyle.Card }
+        waitForIdle()
+
+        onNodeWithTag("outer_resting", useUnmergedTree = true).assertTileSurfaceAndBorder(
+            density = density,
+            expectedFill = colorScheme.surfaceContainerHigh,
+            expectedBorder = null,
+            label = "outer_resting after switching back to Card mode",
+        )
+        onNodeWithTag("outer_expanded", useUnmergedTree = true).assertTileSurfaceAndBorder(
+            density = density,
+            expectedFill = colorScheme.surfaceContainerHighest,
+            expectedBorder = expandedAccentOnHighest,
+            borderWidthDp = 1.5.dp,
+            label = "outer_expanded after switching back to Card mode",
+        )
+    }
+
+    private fun assertCardTonalRendering(colorScheme: ColorScheme) = runComposeUiTest {
+        val reflowState = FlowOptionsState(
+            initialExpandedKeys = setOf("expanded_card"),
+            initialExpansionMode = FlowOptionsExpansionMode.Multiple,
+        )
+        val drawerState = FlowOptionsState(
+            initialExpandedKeys = setOf("expanded_drawer"),
+            initialExpansionMode = FlowOptionsExpansionMode.Multiple,
+        )
+        lateinit var density: Density
+
+        setContent {
+            density = LocalDensity.current
+            MaterialTheme(colorScheme = colorScheme) {
+                Surface(color = colorScheme.surface) {
+                    Column(modifier = Modifier.width(360.dp)) {
+                        FlowOptions(
+                            state = reflowState,
+                            expansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
+                            autoBringIntoView = false,
+                            scrollable = false,
+                            contentPadding = PaddingValues(12.dp),
+                            sectionStyle = FlowOptionsSectionStyle.Card,
+                            sectionCard = { content ->
+                                FlowOptionSectionCard(
+                                    modifier = Modifier.testTag("section_card_reflow"),
+                                    content = content,
+                                )
+                            },
+                        ) {
+                            section(key = "reflow") {
+                                item(key = "resting_card") {
+                                    FlowOptionCard(
+                                        title = "Resting",
+                                        isExpanded = isExpanded,
+                                        onToggle = ::toggle,
+                                        modifier = Modifier.testTag("resting_card"),
+                                    ) {
+                                        Text("Body")
+                                    }
+                                }
+                                item(key = "resting_toggle") {
+                                    FlowOptionToggleTile(
+                                        title = "Toggle",
+                                        checked = false,
+                                        onCheckedChange = {},
+                                        modifier = Modifier.testTag("resting_toggle"),
+                                    )
+                                }
+                                item(key = "resting_action") {
+                                    FlowOptionActionTile(
+                                        title = "Action",
+                                        onClick = {},
+                                        modifier = Modifier.testTag("resting_action"),
+                                    )
+                                }
+                                item(key = "expanded_card") {
+                                    FlowOptionCard(
+                                        title = "Expanded",
+                                        isExpanded = isExpanded,
+                                        onToggle = ::toggle,
+                                        modifier = Modifier.testTag("expanded_card"),
+                                    ) {
+                                        Text("Expanded body")
+                                    }
+                                }
+                            }
+                        }
+
+                        FlowOptions(
+                            state = drawerState,
+                            expansionStyle = FlowOptionsExpansionStyle.RowPreservingDrawer,
+                            autoBringIntoView = false,
+                            scrollable = false,
+                            contentPadding = PaddingValues(12.dp),
+                            sectionStyle = FlowOptionsSectionStyle.Card,
+                            sectionCard = { content ->
+                                FlowOptionSectionCard(
+                                    modifier = Modifier.testTag("section_card_hairline"),
+                                    borderColor = colorScheme.primary,
+                                    borderWidth = Dp.Hairline,
+                                    content = content,
+                                )
+                            },
+                        ) {
+                            section(key = "drawer") {
+                                item(
+                                    key = "resting_drawer",
+                                    drawerContent = { _ -> Text("Hidden") },
+                                ) {
+                                    FlowOptionDrawerTriggerTile(
+                                        title = "Resting Drawer",
+                                        isExpanded = isExpanded,
+                                        onToggle = ::toggle,
+                                        modifier = Modifier.testTag("resting_drawer"),
+                                    )
+                                }
+                                item(
+                                    key = "expanded_drawer",
+                                    drawerContent = { anchorCenterXProvider ->
+                                        FlowOptionDrawerPanel(
+                                            title = "Expanded Drawer",
+                                            onCollapse = ::collapse,
+                                            anchorCenterXProvider = anchorCenterXProvider,
+                                            modifier = Modifier.testTag("expanded_drawer_panel"),
+                                        ) {
+                                            Text("Drawer details")
+                                        }
+                                    },
+                                ) {
+                                    FlowOptionDrawerTriggerTile(
+                                        title = "Expanded Drawer",
+                                        isExpanded = isExpanded,
+                                        onToggle = ::toggle,
+                                        modifier = Modifier.testTag("expanded_drawer_trigger"),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        waitForIdle()
+
+        val expandedAccentOnHighest = colorScheme.primary.copy(alpha = 0.55f)
+            .compositeOver(colorScheme.surfaceContainerHighest)
+        val expandedTriggerAccentOnHighest = colorScheme.primary.copy(alpha = 0.7f)
+            .compositeOver(colorScheme.surfaceContainerHighest)
+
+        // Default section card is borderless surfaceContainerLow.
+        onNodeWithTag("section_card_reflow", useUnmergedTree = true).assertTileSurfaceAndBorder(
+            density = density,
+            expectedFill = colorScheme.surfaceContainerLow,
+            expectedBorder = null,
+            label = "default FlowOptionSectionCard",
+        )
+        // Explicit Dp.Hairline override with a visible color renders a border.
+        onNodeWithTag("section_card_hairline", useUnmergedTree = true).assertTileSurfaceAndBorder(
+            density = density,
+            expectedFill = colorScheme.surfaceContainerLow,
+            expectedBorder = colorScheme.primary,
+            borderWidthDp = Dp.Hairline,
+            label = "FlowOptionSectionCard with Dp.Hairline override",
+        )
+
+        // Resting Card-mode tiles use borderless surfaceContainerHigh.
+        onNodeWithTag("resting_card", useUnmergedTree = true).assertTileSurfaceAndBorder(
+            density = density,
+            expectedFill = colorScheme.surfaceContainerHigh,
+            expectedBorder = null,
+            label = "resting FlowOptionCard in Card mode",
+        )
+        onNodeWithTag("resting_toggle", useUnmergedTree = true).assertTileSurfaceAndBorder(
+            density = density,
+            expectedFill = colorScheme.surfaceContainerHigh,
+            expectedBorder = null,
+            label = "resting FlowOptionToggleTile in Card mode",
+        )
+        onNodeWithTag("resting_action", useUnmergedTree = true).assertTileSurfaceAndBorder(
+            density = density,
+            expectedFill = colorScheme.surfaceContainerHigh,
+            expectedBorder = null,
+            label = "resting FlowOptionActionTile in Card mode",
+        )
+        onNodeWithTag("resting_drawer", useUnmergedTree = true).assertTileSurfaceAndBorder(
+            density = density,
+            expectedFill = colorScheme.surfaceContainerHigh,
+            expectedBorder = null,
+            label = "resting FlowOptionDrawerTriggerTile in Card mode",
+        )
+
+        // Expanded Card-mode card, drawer trigger, and drawer panel step to surfaceContainerHighest
+        // with their active accent borders.
+        onNodeWithTag("expanded_card", useUnmergedTree = true).assertTileSurfaceAndBorder(
+            density = density,
+            expectedFill = colorScheme.surfaceContainerHighest,
+            expectedBorder = expandedAccentOnHighest,
+            borderWidthDp = 1.5.dp,
+            label = "expanded FlowOptionCard in Card mode",
+        )
+        onNodeWithTag("expanded_drawer_trigger", useUnmergedTree = true).assertTileSurfaceAndBorder(
+            density = density,
+            expectedFill = colorScheme.surfaceContainerHighest,
+            expectedBorder = expandedTriggerAccentOnHighest,
+            borderWidthDp = 1.5.dp,
+            label = "expanded FlowOptionDrawerTriggerTile in Card mode",
+        )
+        onNodeWithTag("expanded_drawer_panel", useUnmergedTree = true).assertTileSurfaceAndBorder(
+            density = density,
+            expectedFill = colorScheme.surfaceContainerHighest,
+            expectedBorder = expandedAccentOnHighest,
+            borderWidthDp = 1.5.dp,
+            sampleBottomEdge = true,
+            label = "open FlowOptionDrawerPanel in Card mode",
+        )
+    }
+
+    private fun SemanticsNodeInteraction.assertTileSurfaceAndBorder(
+        density: Density,
+        expectedFill: Color,
+        expectedBorder: Color?,
+        borderWidthDp: Dp = 1.dp,
+        sampleBottomEdge: Boolean = false,
+        label: String,
+    ) {
+        val pixels = captureToImage().toPixelMap()
+        val x = pixels.width / 2
+        val strokePx = with(density) { borderWidthDp.toPx() }
+        val borderBandMax = ceil(strokePx).toInt().coerceAtLeast(1)
+        val interiorOffset = (borderBandMax + with(density) { 4.dp.toPx() }.toInt())
+            .coerceIn(borderBandMax + 1, pixels.height / 2)
+
+        val interiorY = if (sampleBottomEdge) pixels.height - 1 - interiorOffset else interiorOffset
+        val interiorColor = pixels[x, interiorY]
+        assertTrue(
+            "$label interior pixel at ($x, $interiorY) was $interiorColor, expected $expectedFill",
+            interiorColor.isCloseTo(expectedFill),
+        )
+
+        val edgeSamples = (0..borderBandMax).map { offset ->
+            val y = if (sampleBottomEdge) pixels.height - 1 - offset else offset
+            pixels[x, y]
+        }
+        if (expectedBorder == null) {
+            assertTrue(
+                "$label expected borderless edge matching $expectedFill, got $edgeSamples",
+                edgeSamples.all { it.isCloseTo(expectedFill) },
+            )
+        } else {
+            assertTrue(
+                "$label expected edge border matching $expectedBorder, got $edgeSamples",
+                edgeSamples.any { it.isCloseTo(expectedBorder) },
+            )
+        }
+    }
+
+    private fun Color.isCloseTo(other: Color, tolerance: Float = 0.015f): Boolean =
+        abs(red - other.red) <= tolerance &&
+            abs(green - other.green) <= tolerance &&
+            abs(blue - other.blue) <= tolerance
 
     private fun SemanticsNode.unclippedBoundsInRoot(): Rect =
         Rect(positionInRoot, size.toSize())
