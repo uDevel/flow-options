@@ -1292,7 +1292,7 @@ class FlowOptionsReflowTest {
                                 FlowOptionCard(
                                     title = "Proxy",
                                     valueSummary = "System",
-                                    subtitle = "Route outbound requests through a proxy",
+                                    subtitle = "Route outbound requests through a custom HTTP or SOCKS proxy server for all profiles",
                                     icon = Icons.AutoMirrored.Rounded.AltRoute,
                                     isExpanded = isExpanded,
                                     onToggle = ::toggle,
@@ -1311,7 +1311,11 @@ class FlowOptionsReflowTest {
                 .fetchSemanticsNode().unclippedBoundsInRoot()
             val collapsedTitle = onNodeWithText("Proxy", useUnmergedTree = true)
                 .fetchSemanticsNode().unclippedBoundsInRoot()
+            val collapsedChevron = onNodeWithContentDescription("Expand Proxy", useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot
             val baselineTitleLeftOffset = collapsedTitle.left - collapsedCard.left
+            val baselineTitleTopOffset = collapsedTitle.top - collapsedCard.top
+            val baselineChevronCenterYOffset = collapsedChevron.center.y - collapsedCard.top
 
             var firstFailure: String? = null
             fun recordCheck(condition: Boolean, message: () -> String) {
@@ -1329,7 +1333,7 @@ class FlowOptionsReflowTest {
                 val titleBounds = onNodeWithText("Proxy", useUnmergedTree = true)
                     .fetchSemanticsNode().unclippedBoundsInRoot()
                 val chevronBounds = onNodeWithContentDescription("Collapse Proxy", useUnmergedTree = true)
-                    .fetchSemanticsNode().unclippedBoundsInRoot()
+                    .fetchSemanticsNode().boundsInRoot
 
                 recordCheck(
                     abs(titleBounds.height - collapsedTitle.height) <= 1f &&
@@ -1343,6 +1347,16 @@ class FlowOptionsReflowTest {
                 recordCheck(abs(currentLeftOffset - baselineTitleLeftOffset) <= 1f) {
                     "Frame $frame: title shifted horizontally inside card " +
                         "(baseline=$baselineTitleLeftOffset, current=$currentLeftOffset)"
+                }
+                val currentTitleTopOffset = titleBounds.top - cardBounds.top
+                recordCheck(abs(currentTitleTopOffset - baselineTitleTopOffset) <= 1f) {
+                    "Frame $frame: title shifted vertically inside card " +
+                        "(baseline=$baselineTitleTopOffset, current=$currentTitleTopOffset)"
+                }
+                val currentChevronCenterYOffset = chevronBounds.center.y - cardBounds.top
+                recordCheck(abs(currentChevronCenterYOffset - baselineChevronCenterYOffset) <= 1f) {
+                    "Frame $frame: header icon axis shifted vertically on multi-line expand " +
+                        "(baseline=$baselineChevronCenterYOffset, current=$currentChevronCenterYOffset)"
                 }
                 recordCheck(titleBounds.right <= chevronBounds.left + 0.5f) {
                     "Frame $frame: title ($titleBounds) overlapped or was clipped by chevron ($chevronBounds)"

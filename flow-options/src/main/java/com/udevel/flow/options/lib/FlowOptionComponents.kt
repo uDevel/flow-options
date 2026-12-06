@@ -58,6 +58,7 @@ import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.expand
@@ -408,8 +409,17 @@ fun FlowOptionCard(
             }
         }
     }
-    val verticalPadding = if (compact && !isExpanded) 8.dp else 12.dp
+    val verticalPadding = if (compact) 8.dp else 12.dp
     val horizontalPadding = if (compact) 12.dp else 14.dp
+    val titleStyle = MaterialTheme.typography.labelLarge
+    val iconTopPadding = with(LocalDensity.current) {
+        val lineHeightDp = if (titleStyle.lineHeight.isSp) {
+            titleStyle.lineHeight.toDp()
+        } else {
+            20.dp
+        }
+        ((lineHeightDp - 18.dp) / 2).coerceAtLeast(0.dp)
+    }
 
     Column(
         modifier = modifier
@@ -476,7 +486,7 @@ fun FlowOptionCard(
                     onClick = onToggle,
                 )
                 .padding(horizontal = horizontalPadding, vertical = verticalPadding),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Top,
             horizontalArrangement = CardHeaderArrangement,
         ) {
             if (icon != null) {
@@ -485,25 +495,27 @@ fun FlowOptionCard(
                 } else {
                     colorScheme.onSurfaceVariant
                 }
-                // Keep the leading icon's layout width fixed across collapsed and expanded states
-                // so the title column never loses width or clips against the trailing chevron on
-                // early expansion frames; draw the expanded halo behind it without layout growth.
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = iconTint,
-                    modifier = Modifier
-                        .size(18.dp)
-                        .drawBehind {
-                            val haloAlpha = iconHaloAlphaState.value
-                            if (haloAlpha > 0f) {
-                                drawCircle(
-                                    color = iconTint.copy(alpha = haloAlpha),
-                                    radius = 14.dp.toPx(),
-                                )
-                            }
-                        },
-                )
+                // Keep the leading icon anchored to the title line with a fixed 18.dp layout
+                // footprint so neither multi-line expanded subtitles nor early expansion frames
+                // shift the icon or clip the title against the trailing chevron.
+                Box(modifier = Modifier.padding(top = iconTopPadding)) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = iconTint,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .drawBehind {
+                                val haloAlpha = iconHaloAlphaState.value
+                                if (haloAlpha > 0f) {
+                                    drawCircle(
+                                        color = iconTint.copy(alpha = haloAlpha),
+                                        radius = 14.dp.toPx(),
+                                    )
+                                }
+                            },
+                    )
+                }
             }
 
             Column(
@@ -527,7 +539,7 @@ fun FlowOptionCard(
                         } else {
                             Modifier
                         },
-                        style = MaterialTheme.typography.labelLarge,
+                        style = titleStyle,
                         fontWeight = FontWeight.Medium,
                         color = if (enabled) {
                             colorScheme.onSurface
@@ -563,16 +575,18 @@ fun FlowOptionCard(
                 }
             }
 
-            Icon(
-                imageVector = FlowOptionIcons.ExpandMore,
-                contentDescription = if (isExpanded) "Collapse $title" else "Expand $title",
-                tint = colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .size(18.dp)
-                    .graphicsLayer {
-                        rotationZ = chevronRotationState.value
-                    },
-            )
+            Box(modifier = Modifier.padding(top = iconTopPadding)) {
+                Icon(
+                    imageVector = FlowOptionIcons.ExpandMore,
+                    contentDescription = if (isExpanded) "Collapse $title" else "Expand $title",
+                    tint = colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .graphicsLayer {
+                            rotationZ = chevronRotationState.value
+                        },
+                )
+            }
         }
 
         AnimatedVisibility(
