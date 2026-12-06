@@ -1536,6 +1536,344 @@ class FlowOptionComponentsTest {
         }
     }
 
+    @SdkSuppress(minSdkVersion = Build.VERSION_CODES.O)
+    @Test
+    fun tileIconsCenterVerticallyWithTitleAcrossAllTileTypes() = runComposeUiTest {
+        val colorScheme = lightColorScheme()
+        val accentRed = Color(0xFFD32F2F)
+        val reflowState = FlowOptionsState(
+            initialExpandedKeys = setOf("expanded_card"),
+            initialExpansionMode = FlowOptionsExpansionMode.Multiple,
+        )
+        val drawerState = FlowOptionsState()
+        lateinit var density: Density
+
+        setContent {
+            density = LocalDensity.current
+            MaterialTheme(colorScheme = colorScheme) {
+                Surface(color = colorScheme.surface) {
+                    Column(modifier = Modifier.width(360.dp)) {
+                        FlowOptions(
+                            state = reflowState,
+                            expansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
+                            autoBringIntoView = false,
+                            scrollable = false,
+                            contentPadding = PaddingValues(12.dp),
+                        ) {
+                            section(key = "tiles") {
+                                item(key = "collapsed_card") {
+                                    FlowOptionCard(
+                                        title = "Card Title",
+                                        valueSummary = "Summary",
+                                        icon = SolidSquareIcon,
+                                        accentColor = accentRed,
+                                        isExpanded = isExpanded,
+                                        onToggle = ::toggle,
+                                        modifier = Modifier.testTag("align_card_collapsed"),
+                                    ) {
+                                        Text("Body")
+                                    }
+                                }
+                                item(key = "badge_card") {
+                                    FlowOptionCard(
+                                        title = "Badge Card",
+                                        valueSummary = "Tall badge",
+                                        icon = SolidSquareIcon,
+                                        accentColor = accentRed,
+                                        badge = {
+                                            Box(modifier = Modifier.size(width = 12.dp, height = 26.dp))
+                                        },
+                                        isExpanded = isExpanded,
+                                        onToggle = ::toggle,
+                                        modifier = Modifier.testTag("align_card_badge"),
+                                    ) {
+                                        Text("Body")
+                                    }
+                                }
+                                item(key = "toggle_tile") {
+                                    FlowOptionToggleTile(
+                                        title = "Toggle Tile",
+                                        checked = true,
+                                        onCheckedChange = {},
+                                        icon = SolidSquareIcon,
+                                        modifier = Modifier.testTag("align_toggle"),
+                                    )
+                                }
+                                item(key = "action_tile") {
+                                    FlowOptionActionTile(
+                                        title = "Action Tile",
+                                        subtitle = "Action subtitle",
+                                        icon = SolidSquareIcon,
+                                        onClick = {},
+                                        modifier = Modifier.testTag("align_action"),
+                                    )
+                                }
+                                item(key = "expanded_card") {
+                                    FlowOptionCard(
+                                        title = "Expanded Card",
+                                        subtitle = "A longer multi-line subtitle that wraps across several lines inside the expanded card header",
+                                        icon = SolidSquareIcon,
+                                        accentColor = accentRed,
+                                        isExpanded = isExpanded,
+                                        onToggle = ::toggle,
+                                        modifier = Modifier.testTag("align_card_expanded"),
+                                    ) {
+                                        Text("Expanded content")
+                                    }
+                                }
+                            }
+                        }
+
+                        FlowOptions(
+                            state = drawerState,
+                            expansionStyle = FlowOptionsExpansionStyle.RowPreservingDrawer,
+                            autoBringIntoView = false,
+                            scrollable = false,
+                            contentPadding = PaddingValues(12.dp),
+                        ) {
+                            section(key = "drawer_tiles") {
+                                item(
+                                    key = "drawer_tile",
+                                    drawerContent = { _ -> Text("Drawer") },
+                                ) {
+                                    FlowOptionDrawerTriggerTile(
+                                        title = "Drawer Tile",
+                                        valueSummary = "Current value",
+                                        icon = SolidSquareIcon,
+                                        accentColor = accentRed,
+                                        isExpanded = isExpanded,
+                                        onToggle = ::toggle,
+                                        modifier = Modifier.testTag("align_drawer"),
+                                    )
+                                }
+                                item(
+                                    key = "drawer_badge_tile",
+                                    drawerContent = { _ -> Text("Drawer") },
+                                ) {
+                                    FlowOptionDrawerTriggerTile(
+                                        title = "Drawer Badge",
+                                        valueSummary = "Tall badge",
+                                        icon = SolidSquareIcon,
+                                        accentColor = accentRed,
+                                        badge = {
+                                            Box(modifier = Modifier.size(width = 12.dp, height = 26.dp))
+                                        },
+                                        isExpanded = isExpanded,
+                                        onToggle = ::toggle,
+                                        modifier = Modifier.testTag("align_drawer_badge"),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        waitForIdle()
+        val leadingIconCenterX = with(density) { (14.dp + 9.dp).toPx() }.toInt()
+
+        fun assertLeadingIconMatchesTitle(
+            tileTag: String,
+            title: String,
+            iconColor: Color,
+            label: String,
+        ) {
+            val tileNode = onNodeWithTag(tileTag, useUnmergedTree = true)
+            val tileBounds = tileNode.fetchSemanticsNode().unclippedBoundsInRoot()
+            val titleBounds = onNodeWithText(title, useUnmergedTree = true)
+                .fetchSemanticsNode().unclippedBoundsInRoot()
+            val expectedCenterY = titleBounds.center.y - tileBounds.top
+            val actualCenterY = tileNode.findVerticalBandCenterY(
+                density = density,
+                x = leadingIconCenterX,
+                targetColor = iconColor,
+                label = "$label leading icon",
+            )
+            assertTrue(
+                "$label leading icon centerY ($actualCenterY) should match title centerY ($expectedCenterY)",
+                abs(actualCenterY - expectedCenterY) <= 1.5f,
+            )
+        }
+
+        fun assertTrailingChevronMatchesTitle(
+            title: String,
+            expanded: Boolean,
+            label: String,
+        ) {
+            val titleBounds = onNodeWithText(title, useUnmergedTree = true)
+                .fetchSemanticsNode().unclippedBoundsInRoot()
+            val chevronDesc = if (expanded) "Collapse $title" else "Expand $title"
+            val chevronBounds = onNodeWithContentDescription(chevronDesc, useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot
+            assertTrue(
+                "$label trailing chevron centerY (${chevronBounds.center.y}) should match " +
+                    "title centerY (${titleBounds.center.y})",
+                abs(chevronBounds.center.y - titleBounds.center.y) <= 1.5f,
+            )
+        }
+
+        assertLeadingIconMatchesTitle("align_card_collapsed", "Card Title", accentRed, "Collapsed FlowOptionCard")
+        assertTrailingChevronMatchesTitle("Card Title", expanded = false, label = "Collapsed FlowOptionCard")
+
+        assertLeadingIconMatchesTitle("align_card_badge", "Badge Card", accentRed, "Tall-badge FlowOptionCard")
+        assertTrailingChevronMatchesTitle("Badge Card", expanded = false, label = "Tall-badge FlowOptionCard")
+
+        assertLeadingIconMatchesTitle("align_card_expanded", "Expanded Card", accentRed, "Expanded FlowOptionCard")
+        assertTrailingChevronMatchesTitle("Expanded Card", expanded = true, label = "Expanded FlowOptionCard")
+
+        assertLeadingIconMatchesTitle("align_drawer", "Drawer Tile", accentRed, "FlowOptionDrawerTriggerTile")
+        assertTrailingChevronMatchesTitle("Drawer Tile", expanded = false, label = "FlowOptionDrawerTriggerTile")
+
+        assertLeadingIconMatchesTitle(
+            "align_drawer_badge",
+            "Drawer Badge",
+            accentRed,
+            "Tall-badge FlowOptionDrawerTriggerTile",
+        )
+        assertTrailingChevronMatchesTitle(
+            "Drawer Badge",
+            expanded = false,
+            label = "Tall-badge FlowOptionDrawerTriggerTile",
+        )
+
+        assertLeadingIconMatchesTitle("align_toggle", "Toggle Tile", colorScheme.primary, "FlowOptionToggleTile")
+        val toggleNode = onNodeWithTag("align_toggle", useUnmergedTree = true)
+        val toggleBounds = toggleNode.fetchSemanticsNode().unclippedBoundsInRoot()
+        val toggleTitleBounds = onNodeWithText("Toggle Tile", useUnmergedTree = true)
+            .fetchSemanticsNode().unclippedBoundsInRoot()
+        val toggleExpectedCenterY = toggleTitleBounds.center.y - toggleBounds.top
+        val trailingCheckCenterX = toggleBounds.width.toInt() - leadingIconCenterX
+        val toggleTrailingCenterY = toggleNode.findVerticalBandCenterY(
+            density = density,
+            x = trailingCheckCenterX,
+            targetColor = colorScheme.primary,
+            label = "FlowOptionToggleTile trailing check indicator",
+        )
+        assertTrue(
+            "FlowOptionToggleTile trailing check centerY ($toggleTrailingCenterY) should match " +
+                "title centerY ($toggleExpectedCenterY)",
+            abs(toggleTrailingCenterY - toggleExpectedCenterY) <= 1.5f,
+        )
+
+        assertLeadingIconMatchesTitle("align_action", "Action Tile", colorScheme.onSurface, "FlowOptionActionTile")
+    }
+
+    @SdkSuppress(minSdkVersion = Build.VERSION_CODES.O)
+    @Test
+    fun tileIconsStayCenteredWithTitleAcrossFontScales() = runComposeUiTest {
+        val colorScheme = lightColorScheme()
+        val accentRed = Color(0xFFD32F2F)
+        var currentFontScale by mutableStateOf(0.85f)
+        lateinit var baseDensity: Density
+
+        setContent {
+            baseDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(baseDensity.density, fontScale = currentFontScale),
+            ) {
+                MaterialTheme(colorScheme = colorScheme) {
+                    Surface(color = colorScheme.surface) {
+                        Column(modifier = Modifier.width(360.dp)) {
+                            FlowOptionCard(
+                                title = "Scaled Card",
+                                valueSummary = "Value",
+                                icon = SolidSquareIcon,
+                                accentColor = accentRed,
+                                isExpanded = false,
+                                onToggle = {},
+                                modifier = Modifier.testTag("scaled_card"),
+                            ) {
+                                Text("Body")
+                            }
+                            FlowOptionToggleTile(
+                                title = "Scaled Toggle",
+                                checked = true,
+                                onCheckedChange = {},
+                                icon = SolidSquareIcon,
+                                modifier = Modifier.testTag("scaled_toggle"),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        for (scale in listOf(0.85f, 1.4f)) {
+            runOnIdle { currentFontScale = scale }
+            waitForIdle()
+            val iconCenterX = with(baseDensity) { (14.dp + 9.dp).toPx() }.toInt()
+
+            val cardNode = onNodeWithTag("scaled_card", useUnmergedTree = true)
+            val cardBounds = cardNode.fetchSemanticsNode().unclippedBoundsInRoot()
+            val cardTitleBounds = onNodeWithText("Scaled Card", useUnmergedTree = true)
+                .fetchSemanticsNode().unclippedBoundsInRoot()
+            val cardChevronBounds = onNodeWithContentDescription("Expand Scaled Card", useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot
+            val cardLeadingCenterY = cardNode.findVerticalBandCenterY(
+                density = baseDensity,
+                x = iconCenterX,
+                targetColor = accentRed,
+                label = "FlowOptionCard at fontScale=$scale",
+            )
+            val expectedCardTitleCenterY = cardTitleBounds.center.y - cardBounds.top
+            assertTrue(
+                "fontScale=$scale card leading icon centerY ($cardLeadingCenterY) != title centerY ($expectedCardTitleCenterY)",
+                abs(cardLeadingCenterY - expectedCardTitleCenterY) <= 1.5f,
+            )
+            assertTrue(
+                "fontScale=$scale card chevron centerY (${cardChevronBounds.center.y}) != title centerY (${cardTitleBounds.center.y})",
+                abs(cardChevronBounds.center.y - cardTitleBounds.center.y) <= 1.5f,
+            )
+
+            val toggleNode = onNodeWithTag("scaled_toggle", useUnmergedTree = true)
+            val toggleBounds = toggleNode.fetchSemanticsNode().unclippedBoundsInRoot()
+            val toggleTitleBounds = onNodeWithText("Scaled Toggle", useUnmergedTree = true)
+                .fetchSemanticsNode().unclippedBoundsInRoot()
+            val toggleLeadingCenterY = toggleNode.findVerticalBandCenterY(
+                density = baseDensity,
+                x = iconCenterX,
+                targetColor = colorScheme.primary,
+                label = "FlowOptionToggleTile at fontScale=$scale",
+            )
+            val expectedToggleTitleCenterY = toggleTitleBounds.center.y - toggleBounds.top
+            assertTrue(
+                "fontScale=$scale toggle leading icon centerY ($toggleLeadingCenterY) != title centerY ($expectedToggleTitleCenterY)",
+                abs(toggleLeadingCenterY - expectedToggleTitleCenterY) <= 1.5f,
+            )
+        }
+    }
+
+    private fun SemanticsNodeInteraction.findVerticalBandCenterY(
+        density: Density,
+        x: Int,
+        targetColor: Color,
+        label: String,
+    ): Float {
+        val pixels = captureToImage().toPixelMap()
+        val safeX = x.coerceIn(0, pixels.width - 1)
+        val borderInsetPx = with(density) { 4.dp.toPx() }.toInt()
+        val expectedBandHeightPx = with(density) { 18.dp.toPx() }
+        var minY = Int.MAX_VALUE
+        var maxY = Int.MIN_VALUE
+        for (y in borderInsetPx until (pixels.height - borderInsetPx)) {
+            if (pixels[safeX, y].isCloseTo(targetColor, tolerance = 0.05f)) {
+                if (y < minY) minY = y
+                if (y > maxY) maxY = y
+            }
+        }
+        assertTrue(
+            "$label: did not find any pixel matching $targetColor at x=$safeX (image ${pixels.width}x${pixels.height})",
+            minY <= maxY,
+        )
+        val bandHeight = (maxY - minY + 1).toFloat()
+        assertTrue(
+            "$label: expected ~${expectedBandHeightPx}px icon band height, found ${bandHeight}px ($minY..$maxY)",
+            abs(bandHeight - expectedBandHeightPx) <= 4f,
+        )
+        return (minY + maxY + 1) / 2f
+    }
+
     private fun Color.isCloseTo(other: Color, tolerance: Float = 0.015f): Boolean =
         abs(red - other.red) <= tolerance &&
             abs(green - other.green) <= tolerance &&
