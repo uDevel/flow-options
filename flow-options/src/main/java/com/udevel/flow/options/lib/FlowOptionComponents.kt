@@ -279,7 +279,7 @@ fun FlowOptionSectionCard(
         modifier = modifier.fillMaxWidth(),
         shape = shape,
         color = containerColor,
-        border = if (borderWidth > 0.dp && borderColor != Color.Transparent) {
+        border = if (borderColor.alpha > 0f && borderWidth >= 0.dp) {
             BorderStroke(borderWidth, borderColor)
         } else {
             null
@@ -671,8 +671,9 @@ fun FlowOptionDrawerTriggerTile(
     val activeAccent = accentColor ?: colorScheme.primary
     val containerColorState = animateColorAsState(
         targetValue = when {
-            isExpanded -> activeAccent.copy(alpha = 0.14f)
+            isInSectionCard && isExpanded -> colorScheme.surfaceContainerHighest
             isInSectionCard -> colorScheme.surfaceContainerHigh
+            isExpanded -> activeAccent.copy(alpha = 0.14f)
             else -> colorScheme.surfaceContainerLow
         },
         label = "DrawerTriggerContainerColor",
