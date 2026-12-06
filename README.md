@@ -42,7 +42,7 @@ Make sure `mavenCentral()` is included in your `settings.gradle.kts`, then add t
 
 ```kotlin
 dependencies {
-    implementation("io.github.udevel:flow-options:0.1.2")
+    implementation("io.github.udevel:flow-options:0.1.3")
 }
 ```
 
@@ -50,7 +50,7 @@ Or with a Gradle Version Catalog (`gradle/libs.versions.toml`):
 
 ```toml
 [versions]
-flowOptions = "0.1.2"
+flowOptions = "0.1.3"
 
 [libraries]
 flow-options = { group = "io.github.udevel", name = "flow-options", version.ref = "flowOptions" }
