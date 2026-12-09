@@ -1,5 +1,7 @@
 package com.udevel.flow.options
 
+import android.os.Build
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,8 +12,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -43,6 +48,7 @@ import com.udevel.flow.options.lib.FlowOptionsState
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -421,19 +427,21 @@ class FlowOptionExpandedWidthTest {
                 abs(actualLeft - expectedLeft) < 1.5f,
             )
 
-            val image = onRoot().captureToImage()
-            val pixelMap = image.toPixelMap()
-            val tipX = (anchor.center.x - root.left).roundToInt()
-            val panelTop = anchor.bottom + drawerGapPx
-            val tipY = ((panelTop + pointerHalfHeightPx) - root.top).roundToInt()
-            assertTrue("The rendered caret sample should be inside the captured image", (tipX in 0 until pixelMap.width) && (tipY in 0 until pixelMap.height))
-            val renderedTip = pixelMap[tipX, tipY]
-            val expectedColor = checkNotNull(panelColor.get())
-            assertTrue(
-                "The drawer caret should render beneath its anchor in $direction at spacer=$spacerWidth " +
-                    "(sample=$renderedTip expected=$expectedColor)",
-                renderedTip.isNear(expectedColor),
-            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val image = onRoot().captureToImage()
+                val pixelMap = image.toPixelMap()
+                val tipX = (anchor.center.x - root.left).roundToInt()
+                val panelTop = anchor.bottom + drawerGapPx
+                val tipY = ((panelTop + pointerHalfHeightPx) - root.top).roundToInt()
+                assertTrue("The rendered caret sample should be inside the captured image", (tipX in 0 until pixelMap.width) && (tipY in 0 until pixelMap.height))
+                val renderedTip = pixelMap[tipX, tipY]
+                val expectedColor = checkNotNull(panelColor.get())
+                assertTrue(
+                    "The drawer caret should render beneath its anchor in $direction at spacer=$spacerWidth " +
+                        "(sample=$renderedTip expected=$expectedColor)",
+                    renderedTip.isNear(expectedColor),
+                )
+            }
         }
 
         assertAnchorPlacement(LayoutDirection.Ltr, 0)
@@ -590,6 +598,59 @@ class FlowOptionExpandedWidthTest {
         assertTrue("A standalone full-width card should fill its parent", abs(cardFullWidth - fullWidthPx) < 1f)
         assertTrue("A standalone drawer panel should wrap below its cap", drawerMaxWidth < capPx - 1f)
         assertTrue("A standalone full-width drawer panel should fill its parent", abs(drawerFullWidth - fullWidthPx) < 1f)
+    }
+
+    @Test
+    fun cappedCardKeepsLastItemReachableInABoundedParent() = assertBoundedPanelScroll(isDrawer = false)
+
+    @Test
+    fun cappedDrawerKeepsLastItemReachableInABoundedParent() = assertBoundedPanelScroll(isDrawer = true)
+
+    private fun assertBoundedPanelScroll(isDrawer: Boolean) = runComposeUiTest {
+        val scroll = ScrollState(0)
+        val panelBounds = AtomicReference<Rect?>()
+        val lastItemBounds = AtomicReference<Rect?>()
+        val panelModifier = Modifier.onGloballyPositioned { panelBounds.set(it.rootRect()) }
+        val expandedWidth = FlowOptionExpandedWidth.MaxWidth(180.dp)
+        val body: @Composable () -> Unit = {
+            Column(Modifier.width(100.dp).verticalScroll(scroll)) {
+                Box(Modifier.height(300.dp))
+                Box(Modifier.height(24.dp).onGloballyPositioned { lastItemBounds.set(it.rootRect()) })
+            }
+        }
+
+        setContent {
+            MaterialTheme {
+                Box(Modifier.heightIn(max = 160.dp)) {
+                    if (isDrawer) {
+                        FlowOptionDrawerPanel(
+                            title = "Panel",
+                            onCollapse = {},
+                            anchorCenterXProvider = { null },
+                            modifier = panelModifier,
+                            expandedWidth = expandedWidth,
+                            content = body,
+                        )
+                    } else {
+                        FlowOptionCard(
+                            title = "Card",
+                            isExpanded = true,
+                            onToggle = {},
+                            modifier = panelModifier,
+                            expandedWidth = expandedWidth,
+                            expandedContent = body,
+                        )
+                    }
+                }
+            }
+        }
+
+        runOnIdle { scroll.dispatchRawDelta(1_000f) }
+        waitForIdle()
+        assertEquals(scroll.maxValue, scroll.value)
+        val panel = checkNotNull(panelBounds.get())
+        val lastItem = checkNotNull(lastItemBounds.get())
+        assertTrue("The last item should fit in the panel after scrolling: $lastItem vs $panel", lastItem.bottom <= panel.bottom)
     }
 
     @Test

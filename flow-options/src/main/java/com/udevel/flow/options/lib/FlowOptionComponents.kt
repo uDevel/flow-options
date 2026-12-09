@@ -61,9 +61,11 @@ import androidx.compose.ui.layout.ApproachMeasureScope
 import androidx.compose.ui.layout.HorizontalAlignmentLine
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.Measured
+import androidx.compose.ui.layout.MultiMeasureLayout
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
@@ -179,35 +181,56 @@ private fun ExpandablePanelLayout(
     divider: @Composable () -> Unit = {},
     body: @Composable () -> Unit,
 ) {
-    Layout(contents = listOf(header, divider, body), modifier = modifier) { (headers, dividers, bodies), constraints ->
+    val measurePolicy = MeasurePolicy { measurables, constraints ->
+        val (headerMeasurable, dividerMeasurable) = measurables
+        val bodyMeasurable = measurables.getOrNull(2)
         val childConstraints = constraints.copy(minHeight = 0)
-        val header: Placeable
-        val body: Placeable?
-        if (wrapWidth && constraints.minWidth != constraints.maxWidth) {
-            body = bodies.singleOrNull()?.measure(childConstraints.copy(minWidth = 0))
-            val bodyWidth = if (body != null && body.height > 0) body.width else 0
-            header = headers.single().measure(
-                childConstraints.copy(minWidth = maxOf(constraints.minWidth, bodyWidth)),
-            )
+        val wrap = wrapWidth && !constraints.hasFixedWidth
+        val initialHeader = if (!wrap || constraints.hasBoundedHeight) {
+            headerMeasurable.measure(childConstraints)
         } else {
-            header = headers.single().measure(childConstraints)
-            body = bodies.singleOrNull()?.measure(childConstraints.offset(vertical = -header.height))
+            null
         }
-
+        val body = bodyMeasurable?.measure(
+            childConstraints
+                .copy(minWidth = if (wrap) 0 else constraints.minWidth)
+                .offset(vertical = -(initialHeader?.height ?: 0)),
+        )
         val bodyHeight = body?.height ?: 0
         val bodyWidth = body?.takeIf { it.height > 0 }?.width ?: 0
+        val header = if (initialHeader != null && (!wrap || initialHeader.width >= bodyWidth)) {
+            initialHeader
+        } else {
+            // The header rows keep their child constraints when only the minimum width grows.
+            headerMeasurable.measure(childConstraints.copy(minWidth = maxOf(constraints.minWidth, bodyWidth)))
+        }
+
         val width = constraints.constrainWidth(maxOf(header.width, bodyWidth))
         val height = constraints.constrainHeight(header.height + bodyHeight)
         // The body reserves this space so the divider follows its height animation.
         val dividerHeight = minOf(bodyHeight, height - header.height)
-        val divider = dividers.singleOrNull()?.takeIf { dividerHeight > 0 }?.measure(
-            Constraints(minWidth = width, maxWidth = width, maxHeight = dividerHeight),
-        )
+        val divider = if (dividerHeight > 0) {
+            dividerMeasurable.measure(Constraints(minWidth = width, maxWidth = width, maxHeight = dividerHeight))
+        } else {
+            null
+        }
         layout(width, height) {
             header.placeRelative(0, 0)
             body?.placeRelative(0, header.height)
             divider?.placeRelative(0, header.height)
         }
+    }
+    val content: @Composable () -> Unit = {
+        header()
+        Box(propagateMinConstraints = true) { divider() }
+        body()
+    }
+    if (wrapWidth) {
+        // Only a bounded header whose body is wider needs a second measure. The body is measured once.
+        @Suppress("DEPRECATION")
+        MultiMeasureLayout(modifier, content, measurePolicy)
+    } else {
+        Layout(content, modifier, measurePolicy)
     }
 }
 
