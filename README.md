@@ -130,9 +130,11 @@ fun SettingsScreen() {
 }
 ```
 
+Use stable keys for sections and items. Section keys must be unique within a container, and item keys must be unique across all of its sections. Sections and items may use the same key. Nested containers with their own state may reuse keys. Use saveable keys such as strings if expansion should survive recreation.
+
 ### Expanded Width
 
-`expandableOption`, `FlowOptionCard`, and `FlowOptionDrawerPanel` default to `FlowOptionExpandedWidth.FullWidth`. Use `MaxWidth(280.dp)` to wrap expanded content up to the cap and the available width, or `MaxWidth(Dp.Infinity)` to wrap up to the available width. Content using `fillMaxWidth()` can fill the available width up to the cap.
+The Material `expandableOption` overload, `FlowOptionCard`, and `FlowOptionDrawerPanel` default to `FlowOptionExpandedWidth.FullWidth`. Use `MaxWidth(280.dp)` to wrap expanded content up to the cap and the available width, or `MaxWidth(Dp.Infinity)` to wrap up to the available width. Content using `fillMaxWidth()` can fill the available width up to the cap.
 
 In `InOrderReflow`, a capped card shares its row with siblings when they fit. The expanded card and its row neighbors align at the top. In `RowPreservingDrawer`, a capped panel centers under its trigger as far as the container edges allow. The caret points toward the trigger within the panel's straight top edge and is omitted when there is no room for it.
 
@@ -148,6 +150,17 @@ FlowOptions(
     sectionCard = { content ->
         FlowOptionSectionCard(content = content)
     },
+) {
+    // sections...
+}
+```
+
+Use `FlowOptionsLayout` to share padding, spacing, and alignment across containers. The overload defaults to divider-style sections, so a custom divider only needs the slot.
+
+```kotlin
+FlowOptions(
+    layout = FlowOptionsLayout(sectionSpacing = 16.dp),
+    sectionDivider = { HorizontalDivider() },
 ) {
     // sections...
 }
@@ -169,6 +182,17 @@ section(key = "custom", title = "Custom") {
     item(key = "custom_card") {
         // Call toggle() / expand() / collapse() and react to isExpanded
     }
+}
+```
+
+For a custom expandable option, supply the tile and expanded content once. The detail appears below the tile in reflow and below the tile's row in drawer mode.
+
+```kotlin
+expandableOption(
+    key = "schedule",
+    tile = { Button(onClick = { toggle() }) { Text("Schedule") } },
+) {
+    TextButton(onClick = { collapse() }) { Text("Done") }
 }
 ```
 
@@ -198,6 +222,7 @@ FlowOptionsFlowLayout(
 | `FlowOptionsExpansionStyle` | `InOrderReflow` (Model A morphing card) or `RowPreservingDrawer` (Model C anchored tile + drawer panel). |
 | `FlowOptionExpandedWidth` | `FullWidth` (default) or `MaxWidth` (wraps up to a cap). |
 | `FlowOptionsSectionStyle` | `None` (spacing only), `Divider` (animated hairline divider), or `Card` (rounded Material 3 section container). |
+| `FlowOptionsLayout` | Reusable padding, spacing, and alignment for `FlowOptions`. |
 | `FlowOptionsFlowLayout` | Custom Compose `Layout` that wraps compact items and places full-width items on their own row. |
 | `Modifier.flowOptionFullWidth` | Parent-data modifier marking a child inside `FlowOptionsFlowLayout` to span full width. |
 | `FlowOptionSectionHeader` | Default Material 3 section header with optional icon, subtitle, and trailing slot. |

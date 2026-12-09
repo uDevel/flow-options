@@ -106,6 +106,10 @@ annotation class FlowOptionsDsl
 
 /**
  * DSL scope for declaring items inside a section of [FlowOptions].
+ *
+ * Use item keys with stable equality and hash codes. An item key must be unique across all
+ * sections of this [FlowOptions], since expansion state is shared across those sections.
+ * Use a saveable key such as a String to restore expansion after recreation.
  */
 @FlowOptionsDsl
 interface FlowOptionSectionScope {
@@ -186,6 +190,33 @@ interface FlowOptionSectionScope {
     }
 
     /**
+     * Adds an expandable option with a custom [tile] and [expandedContent]. Each slot lays out
+     * its children vertically.
+     *
+     * In [FlowOptionsExpansionStyle.InOrderReflow] the expanded item spans a row, with
+     * [expandedContent] below [tile]. In [FlowOptionsExpansionStyle.RowPreservingDrawer] the
+     * [tile] stays in its original row and [expandedContent] appears in a drawer below that row.
+     * Wire the tile to [FlowOptionItemScope.toggle] to let users open and close the option.
+     */
+    fun expandableOption(
+        key: Any,
+        tile: @Composable FlowOptionItemScope.() -> Unit,
+        expandedContent: @Composable FlowOptionItemScope.() -> Unit,
+    ) {
+        addExpandableOption(
+            key = key,
+            reflowContent = {
+                Column {
+                    tile()
+                    if (isExpanded) expandedContent()
+                }
+            },
+            drawerTileContent = { Column { tile() } },
+            drawerPanelContent = { Column { expandedContent() } },
+        )
+    }
+
+    /**
      * Convenience Material 3 quick inline toggle option.
      */
     fun toggleOption(
@@ -249,56 +280,10 @@ private fun FlowOptionSectionScope.addExpandableOption(
     expandedWidth: FlowOptionExpandedWidth,
     expandedContent: @Composable FlowOptionItemScope.() -> Unit,
 ) {
-    if (this is FlowOptionSectionScopeImpl) {
-        items += FlowOptionItemDefinition(
-            key = key,
-            forceFullWidth = false,
-            expandedWidth = expandedWidth,
-            reflowContent = {
-                FlowOptionCard(
-                    title = title,
-                    isExpanded = isExpanded,
-                    onToggle = ::toggle,
-                    valueSummary = valueSummary,
-                    subtitle = subtitle,
-                    icon = icon,
-                    compact = compact,
-                    enabled = enabled,
-                    accentColor = accentColor,
-                    badge = badge,
-                    expandedWidth = expandedWidth,
-                    expandedContent = { expandedContent() },
-                )
-            },
-            drawerTileContent = {
-                FlowOptionDrawerTriggerTile(
-                    title = title,
-                    isExpanded = isExpanded,
-                    onToggle = ::toggle,
-                    valueSummary = valueSummary,
-                    icon = icon,
-                    compact = compact,
-                    enabled = enabled,
-                    accentColor = accentColor,
-                    badge = badge,
-                )
-            },
-            drawerPanelContent = { anchorCenterXProvider ->
-                FlowOptionDrawerPanel(
-                    title = title,
-                    onCollapse = ::collapse,
-                    anchorCenterXProvider = anchorCenterXProvider,
-                    subtitle = subtitle,
-                    icon = icon,
-                    accentColor = accentColor,
-                    badge = badge,
-                    expandedWidth = expandedWidth,
-                    content = { expandedContent() },
-                )
-            },
-        )
-    } else {
-        item(key = key) {
+    addExpandableOption(
+        key = key,
+        expandedWidth = expandedWidth,
+        reflowContent = {
             FlowOptionCard(
                 title = title,
                 isExpanded = isExpanded,
@@ -313,12 +298,62 @@ private fun FlowOptionSectionScope.addExpandableOption(
                 expandedWidth = expandedWidth,
                 expandedContent = { expandedContent() },
             )
-        }
+        },
+        drawerTileContent = {
+            FlowOptionDrawerTriggerTile(
+                title = title,
+                isExpanded = isExpanded,
+                onToggle = ::toggle,
+                valueSummary = valueSummary,
+                icon = icon,
+                compact = compact,
+                enabled = enabled,
+                accentColor = accentColor,
+                badge = badge,
+            )
+        },
+        drawerPanelContent = { anchorCenterXProvider ->
+            FlowOptionDrawerPanel(
+                title = title,
+                onCollapse = ::collapse,
+                anchorCenterXProvider = anchorCenterXProvider,
+                subtitle = subtitle,
+                icon = icon,
+                accentColor = accentColor,
+                badge = badge,
+                expandedWidth = expandedWidth,
+                content = { expandedContent() },
+            )
+        },
+    )
+}
+
+private fun FlowOptionSectionScope.addExpandableOption(
+    key: Any,
+    expandedWidth: FlowOptionExpandedWidth = FlowOptionExpandedWidth.FullWidth,
+    reflowContent: @Composable FlowOptionItemScope.() -> Unit,
+    drawerTileContent: @Composable FlowOptionItemScope.() -> Unit,
+    drawerPanelContent: @Composable FlowOptionItemScope.(anchorCenterXProvider: () -> Float?) -> Unit,
+) {
+    if (this is FlowOptionSectionScopeImpl) {
+        items += FlowOptionItemDefinition(
+            key = key,
+            forceFullWidth = false,
+            expandedWidth = expandedWidth,
+            reflowContent = reflowContent,
+            drawerTileContent = drawerTileContent,
+            drawerPanelContent = drawerPanelContent,
+        )
+    } else {
+        item(key = key, content = reflowContent)
     }
 }
 
 /**
  * DSL scope for declaring sections inside [FlowOptions].
+ *
+ * Use section keys with stable equality and hash codes. A section key must be unique among
+ * sibling sections. Section keys and item keys have separate namespaces.
  */
 @FlowOptionsDsl
 interface FlowOptionsScope {
@@ -368,6 +403,26 @@ private class FlowOptionSectionScopeImpl : FlowOptionSectionScope {
             drawerPanelContent = drawerContent,
         )
     }
+}
+
+internal fun buildFlowOptionSections(
+    content: FlowOptionsScope.() -> Unit,
+): List<FlowOptionSectionDefinition> {
+    val sections = FlowOptionsScopeImpl().apply(content).sections
+    val sectionKeys = HashSet<Any>(sections.size)
+    val itemSections = HashMap<Any, Any>()
+    for (section in sections) {
+        require(sectionKeys.add(section.key)) {
+            "Duplicate FlowOptions section key '${section.key}'."
+        }
+        for (item in section.items) {
+            val previousSection = itemSections.put(item.key, section.key)
+            require(previousSection == null) {
+                "Duplicate FlowOptions item key '${item.key}' in sections '$previousSection' and '${section.key}'."
+            }
+        }
+    }
+    return sections
 }
 
 private class FlowOptionsScopeImpl : FlowOptionsScope {
@@ -440,6 +495,52 @@ private data class OnDemandCoordinatesElement(
 
 private fun Modifier.trackCoordinatesOnDemand(ref: OnDemandCoordinatesRef): Modifier =
     this then OnDemandCoordinatesElement(ref)
+
+/**
+ * Displays a wrapping flow with reusable [layout] settings.
+ *
+ * [sectionDivider] is used between sections by default. Use [sectionCard] with
+ * [FlowOptionsSectionStyle.Card] to wrap each section. When [scrollable] is true, this
+ * container uses the supplied [scrollState] or remembers its own.
+ */
+@Composable
+fun FlowOptions(
+    layout: FlowOptionsLayout,
+    modifier: Modifier = Modifier,
+    state: FlowOptionsState = rememberFlowOptionsState(),
+    expansionStyle: FlowOptionsExpansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
+    sectionStyle: FlowOptionsSectionStyle = FlowOptionsSectionStyle.Divider,
+    sectionDivider: @Composable () -> Unit = FlowOptionsDefaults.SectionDivider,
+    sectionCard: @Composable (content: @Composable () -> Unit) -> Unit = FlowOptionsDefaults.SectionCard,
+    scrollable: Boolean = true,
+    scrollState: ScrollState? = null,
+    autoBringIntoView: Boolean = true,
+    bringIntoViewPadding: Dp = FlowOptionsDefaults.BringIntoViewPadding,
+    boundsTransform: BoundsTransform = FlowOptionsDefaults.BoundsTransform,
+    content: FlowOptionsScope.() -> Unit,
+) {
+    FlowOptions(
+        modifier = modifier,
+        state = state,
+        expansionStyle = expansionStyle,
+        autoBringIntoView = autoBringIntoView,
+        bringIntoViewPadding = bringIntoViewPadding,
+        contentPadding = layout.contentPadding,
+        sectionSpacing = layout.sectionSpacing,
+        headerSpacing = layout.headerSpacing,
+        itemHorizontalSpacing = layout.itemHorizontalSpacing,
+        itemVerticalSpacing = layout.itemVerticalSpacing,
+        drawerTopSpacing = layout.drawerTopSpacing,
+        itemVerticalAlignment = layout.itemVerticalAlignment,
+        boundsTransform = boundsTransform,
+        scrollable = scrollable,
+        scrollState = scrollState,
+        sectionStyle = sectionStyle,
+        sectionDivider = sectionDivider,
+        sectionCard = sectionCard,
+        content = content,
+    )
+}
 
 /** Displays options in a wrapping flow, with an internal scroll state when [scrollable] is `true`. */
 @Composable
@@ -586,7 +687,7 @@ fun FlowOptions(
         }
     }
 
-    val sections = FlowOptionsScopeImpl().apply(content).sections
+    val sections = buildFlowOptionSections(content)
     val density = LocalDensity.current
     val bringIntoViewPaddingPx = with(density) { bringIntoViewPadding.toPx() }
 

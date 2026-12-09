@@ -96,6 +96,7 @@ import com.udevel.flow.options.lib.FlowOptions
 import com.udevel.flow.options.lib.FlowOptionsDefaults
 import com.udevel.flow.options.lib.FlowOptionsExpansionMode
 import com.udevel.flow.options.lib.FlowOptionsExpansionStyle
+import com.udevel.flow.options.lib.FlowOptionsLayout
 import com.udevel.flow.options.lib.FlowOptionsSectionStyle
 import com.udevel.flow.options.lib.rememberFlowOptionsState
 import com.udevel.flow.options.ui.theme.AccentPreset
@@ -419,19 +420,21 @@ fun FlowOptionsSampleScreen(
                 state = flowOptionsState,
                 expansionStyle = expansionStyle,
                 sectionStyle = sectionStyle,
-                sectionSpacing = if (sectionStyle == FlowOptionsSectionStyle.Card) {
-                    16.dp
-                } else {
-                    FlowOptionsDefaults.SectionSpacing
-                },
+                layout = FlowOptionsLayout(
+                    sectionSpacing = if (sectionStyle == FlowOptionsSectionStyle.Card) {
+                        16.dp
+                    } else {
+                        FlowOptionsDefaults.SectionSpacing
+                    },
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 8.dp,
+                        bottom = 32.dp,
+                    ),
+                ),
                 scrollState = scrollState,
                 modifier = Modifier.weight(1f),
-                contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = 8.dp,
-                    bottom = 32.dp,
-                ),
             ) {
                 // ── Section 1: Appearance ────────────────────────────────────────────────────────
                 section(
@@ -859,9 +862,11 @@ fun FlowOptionsSampleScreen(
                             expansionStyle = expansionStyle,
                             sectionStyle = FlowOptionsSectionStyle.None,
                             scrollable = false,
-                            contentPadding = PaddingValues(0.dp),
-                            sectionSpacing = 12.dp,
-                            headerSpacing = 8.dp,
+                            layout = FlowOptionsLayout(
+                                contentPadding = PaddingValues(0.dp),
+                                sectionSpacing = 12.dp,
+                                headerSpacing = 8.dp,
+                            ),
                         ) {
                             section(
                                 key = "nested_network",
