@@ -159,7 +159,8 @@ interface FlowOptionSectionScope {
     }
 
     /**
-     * Adds an expandable option with a custom [tile] and [expandedContent].
+     * Adds an expandable option with a custom [tile] and [expandedContent]. Each slot lays out
+     * its children vertically.
      *
      * In [FlowOptionsExpansionStyle.InOrderReflow] the expanded item spans a row, with
      * [expandedContent] below [tile]. In [FlowOptionsExpansionStyle.RowPreservingDrawer] the
@@ -179,8 +180,8 @@ interface FlowOptionSectionScope {
                     if (isExpanded) expandedContent()
                 }
             },
-            drawerTileContent = tile,
-            drawerPanelContent = { expandedContent() },
+            drawerTileContent = { Column { tile() } },
+            drawerPanelContent = { Column { expandedContent() } },
         )
     }
 

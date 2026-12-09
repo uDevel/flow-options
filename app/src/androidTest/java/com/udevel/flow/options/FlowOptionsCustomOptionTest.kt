@@ -1,6 +1,5 @@
 package com.udevel.flow.options
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
@@ -46,22 +45,24 @@ class FlowOptionsCustomOptionTest {
                     expandableOption(
                         key = "schedule",
                         tile = {
+                            Text("Local time")
                             Button(onClick = { toggle() }) { Text("Schedule") }
                         },
                     ) {
-                        Column {
-                            Text("Schedule details")
-                            TextButton(onClick = { collapse() }) { Text("Done") }
-                        }
+                        Text("Schedule details")
+                        TextButton(onClick = { collapse() }) { Text("Done") }
                     }
                     item(key = "neighbor") { Text("Neighbor") }
                 }
             }
         }
 
+        val tileLabel = onNodeWithText("Local time")
         val tile = onNodeWithText("Schedule")
         val detail = onNodeWithText("Schedule details")
+        val done = onNodeWithText("Done")
         val neighbor = onNodeWithText("Neighbor")
+        val collapsedLabel = tileLabel.fetchSemanticsNode().boundsInRoot
         val collapsedTile = tile.fetchSemanticsNode().boundsInRoot
         val collapsedNeighbor = neighbor.fetchSemanticsNode().boundsInRoot
         detail.assertDoesNotExist()
@@ -70,7 +71,10 @@ class FlowOptionsCustomOptionTest {
 
         val expandedTile = tile.fetchSemanticsNode().boundsInRoot
         val expandedDetail = detail.fetchSemanticsNode().boundsInRoot
+        val doneBounds = done.fetchSemanticsNode().boundsInRoot
         val expandedNeighbor = neighbor.fetchSemanticsNode().boundsInRoot
+        assertTrue("Tile children should stack vertically", collapsedLabel.bottom <= collapsedTile.top)
+        assertTrue("Detail children should stack vertically", expandedDetail.bottom <= doneBounds.top)
         assertTrue(expandedDetail.top >= expandedTile.bottom)
         when (style) {
             FlowOptionsExpansionStyle.InOrderReflow -> {
@@ -83,7 +87,7 @@ class FlowOptionsCustomOptionTest {
             }
         }
 
-        onNodeWithText("Done").performClick()
+        done.performClick()
 
         detail.assertDoesNotExist()
         assertEquals(collapsedTile, tile.fetchSemanticsNode().boundsInRoot)
