@@ -1,5 +1,6 @@
 package com.udevel.flow.options.sample
 
+import android.content.res.Configuration
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -86,6 +87,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -173,6 +175,9 @@ fun FlowOptionsSampleScreen(
     var expansionMode by rememberSaveable { mutableStateOf(FlowOptionsExpansionMode.Single) }
     var expansionStyle by rememberSaveable { mutableStateOf(initialExpansionStyle) }
     var sectionStyle by rememberSaveable { mutableStateOf(initialSectionStyle) }
+    var demoOptionsExpandedPreference by rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val demoOptionsExpanded = demoOptionsExpandedPreference
+        ?: (LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE)
     val flowOptionsState = rememberFlowOptionsState(
         initialExpandedKeys = initialExpandedKeys,
         expansionMode = expansionMode,
@@ -268,6 +273,18 @@ fun FlowOptionsSampleScreen(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = { demoOptionsExpandedPreference = !demoOptionsExpanded },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = if (demoOptionsExpanded) {
+                                "Hide demo options"
+                            } else {
+                                "Show demo options"
+                            },
+                        )
+                    }
                     val isDarkTheme = when (themeMode) {
                         AppThemeMode.System -> isSystemInDarkTheme()
                         AppThemeMode.Light -> false
@@ -317,97 +334,98 @@ fun FlowOptionsSampleScreen(
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
-            // Live controls so we can compare Style (A: Reflow vs C: Drawer) & Mode (Single vs Multiple)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+            if (demoOptionsExpanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = "Layout style",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    SingleChoiceSegmentedButtonRow {
-                        val styles = FlowOptionsExpansionStyle.entries
-                        styles.forEachIndexed { index, style ->
-                            val label = when (style) {
-                                FlowOptionsExpansionStyle.InOrderReflow -> "Reflow (A)"
-                                FlowOptionsExpansionStyle.RowPreservingDrawer -> "Drawer (C)"
-                            }
-                            SegmentedButton(
-                                selected = expansionStyle == style,
-                                onClick = { expansionStyle = style },
-                                shape = SegmentedButtonDefaults.itemShape(
-                                    index = index,
-                                    count = styles.size,
-                                ),
-                            ) {
-                                Text(label)
-                            }
-                        }
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "Expansion mode",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    SingleChoiceSegmentedButtonRow {
-                        FlowOptionsExpansionMode.entries.forEachIndexed { index, mode ->
-                            SegmentedButton(
-                                selected = expansionMode == mode,
-                                onClick = { expansionMode = mode },
-                                shape = SegmentedButtonDefaults.itemShape(
-                                    index = index,
-                                    count = FlowOptionsExpansionMode.entries.size,
-                                ),
-                            ) {
-                                Text(mode.name)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Layout style",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        SingleChoiceSegmentedButtonRow {
+                            val styles = FlowOptionsExpansionStyle.entries
+                            styles.forEachIndexed { index, style ->
+                                val label = when (style) {
+                                    FlowOptionsExpansionStyle.InOrderReflow -> "Reflow (A)"
+                                    FlowOptionsExpansionStyle.RowPreservingDrawer -> "Drawer (C)"
+                                }
+                                SegmentedButton(
+                                    selected = expansionStyle == style,
+                                    onClick = { expansionStyle = style },
+                                    shape = SegmentedButtonDefaults.itemShape(
+                                        index = index,
+                                        count = styles.size,
+                                    ),
+                                ) {
+                                    Text(label)
+                                }
                             }
                         }
                     }
-                }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = "Sections",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    SingleChoiceSegmentedButtonRow {
-                        val sectionStyles = FlowOptionsSectionStyle.entries
-                        sectionStyles.forEachIndexed { index, style ->
-                            SegmentedButton(
-                                selected = sectionStyle == style,
-                                onClick = { sectionStyle = style },
-                                icon = {},
-                                shape = SegmentedButtonDefaults.itemShape(
-                                    index = index,
-                                    count = sectionStyles.size,
-                                ),
-                            ) {
-                                Text(
-                                    text = style.name,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Expansion mode",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        SingleChoiceSegmentedButtonRow {
+                            FlowOptionsExpansionMode.entries.forEachIndexed { index, mode ->
+                                SegmentedButton(
+                                    selected = expansionMode == mode,
+                                    onClick = { expansionMode = mode },
+                                    shape = SegmentedButtonDefaults.itemShape(
+                                        index = index,
+                                        count = FlowOptionsExpansionMode.entries.size,
+                                    ),
+                                ) {
+                                    Text(mode.name)
+                                }
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Sections",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        SingleChoiceSegmentedButtonRow {
+                            val sectionStyles = FlowOptionsSectionStyle.entries
+                            sectionStyles.forEachIndexed { index, style ->
+                                SegmentedButton(
+                                    selected = sectionStyle == style,
+                                    onClick = { sectionStyle = style },
+                                    icon = {},
+                                    shape = SegmentedButtonDefaults.itemShape(
+                                        index = index,
+                                        count = sectionStyles.size,
+                                    ),
+                                ) {
+                                    Text(
+                                        text = style.name,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                    )
+                                }
                             }
                         }
                     }
