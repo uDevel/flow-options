@@ -2,6 +2,7 @@ package com.udevel.flow.options.lib
 
 import android.os.Parcel
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.computedStateOf
@@ -11,6 +12,9 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
@@ -30,16 +34,36 @@ enum class FlowOptionsExpansionMode {
  */
 enum class FlowOptionsExpansionStyle {
     /**
-     * Model A: The tapped item itself widens to full width on its own row, reflowing neighboring
-     * items around it in strict declaration order.
+     * Model A: The tapped item itself expands, reflowing neighboring items in declaration order.
+     * By default the expanded item occupies its own full-width row.
      */
     InOrderReflow,
 
     /**
      * Model C: The tapped tile remains anchored in its original row (zero horizontal reflow),
-     * while a full-width detail drawer opens directly beneath that row pointing to the tile.
+     * while a detail drawer opens directly beneath that row pointing to the tile.
      */
     RowPreservingDrawer,
+}
+
+/** Controls the width of an expanded option. */
+@Immutable
+sealed interface FlowOptionExpandedWidth {
+    /** Occupies the full available width. */
+    data object FullWidth : FlowOptionExpandedWidth
+
+    /**
+     * Wraps content up to [maxWidth] and the available width. [Dp.Infinity] uses the available
+     * width as the only limit. Content that fills its available width can reach that limit.
+     */
+    @Immutable
+    data class MaxWidth(val maxWidth: Dp) : FlowOptionExpandedWidth {
+        init {
+            require(maxWidth.isSpecified && maxWidth >= 0.dp) {
+                "maxWidth must be specified and non-negative"
+            }
+        }
+    }
 }
 
 /**

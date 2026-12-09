@@ -43,38 +43,41 @@ import kotlinx.coroutines.launch
 
 // ── Parent data for Model A (InOrderReflow) ──────────────────────────────────────────────────────────
 
-internal data class FlowOptionParentData(
-    val fullWidth: Boolean = false,
-)
-
-private class FlowOptionFullWidthNode(
-    var fullWidth: Boolean,
-) : Modifier.Node(), ParentDataModifierNode {
-    override fun Density.modifyParentData(parentData: Any?): Any {
-        return FlowOptionParentData(fullWidth = fullWidth)
-    }
+internal enum class FlowOptionRowPlacement {
+    Compact,
+    ExpandedInline,
+    FullWidth,
 }
 
-private data class FlowOptionFullWidthElement(
-    val fullWidth: Boolean,
-) : ModifierNodeElement<FlowOptionFullWidthNode>() {
-    override fun create(): FlowOptionFullWidthNode = FlowOptionFullWidthNode(fullWidth)
+private class FlowOptionRowPlacementNode(
+    var placement: FlowOptionRowPlacement,
+) : Modifier.Node(), ParentDataModifierNode {
+    override fun Density.modifyParentData(parentData: Any?): Any = placement
+}
 
-    override fun update(node: FlowOptionFullWidthNode) {
-        node.fullWidth = fullWidth
+private data class FlowOptionRowPlacementElement(
+    val placement: FlowOptionRowPlacement,
+) : ModifierNodeElement<FlowOptionRowPlacementNode>() {
+    override fun create(): FlowOptionRowPlacementNode = FlowOptionRowPlacementNode(placement)
+
+    override fun update(node: FlowOptionRowPlacementNode) {
+        node.placement = placement
     }
 
     override fun InspectorInfo.inspectableProperties() {
-        name = "flowOptionFullWidth"
-        properties["fullWidth"] = fullWidth
+        name = "flowOptionRowPlacement"
+        properties["placement"] = placement
     }
 }
+
+internal fun Modifier.flowOptionRowPlacement(placement: FlowOptionRowPlacement): Modifier =
+    this then FlowOptionRowPlacementElement(placement)
 
 /**
  * Marks a child inside [FlowOptionsFlowLayout] to span the full available width on its own line.
  */
 fun Modifier.flowOptionFullWidth(fullWidth: Boolean = true): Modifier =
-    this then FlowOptionFullWidthElement(fullWidth)
+    flowOptionRowPlacement(if (fullWidth) FlowOptionRowPlacement.FullWidth else FlowOptionRowPlacement.Compact)
 
 // ── Parent data for Model C (RowPreservingDrawer) ──────────────────────────────────
 
@@ -116,6 +119,7 @@ internal fun Modifier.flowDrawerTile(key: Any, fullWidth: Boolean = false): Modi
 private data class FlowDrawerPanelElement(
     val anchorKey: Any,
     val anchorGeometry: FlowDrawerAnchorGeometry,
+    val fullWidth: Boolean,
 ) : ModifierNodeElement<FlowDrawerPanelNode>() {
     override fun create(): FlowDrawerPanelNode = FlowDrawerPanelNode(this)
 
@@ -138,7 +142,8 @@ private class FlowDrawerPanelNode(
 internal fun Modifier.flowDrawerPanel(
     anchorKey: Any,
     anchorGeometry: FlowDrawerAnchorGeometry,
-): Modifier = this then FlowDrawerPanelElement(anchorKey, anchorGeometry)
+    fullWidth: Boolean,
+): Modifier = this then FlowDrawerPanelElement(anchorKey, anchorGeometry, fullWidth)
 
 /** Geometry belongs to one keyed drawer, so removing it also releases its anchor. */
 @Stable
@@ -160,12 +165,17 @@ private class FlowRowLine(
     val placeables: MutableList<Placeable> = mutableListOf(),
     var width: Int = 0,
     var height: Int = 0,
-)
+    var hasInlineExpansion: Boolean = false,
+) {
+    fun alignment(default: Alignment.Vertical): Alignment.Vertical =
+        if (hasInlineExpansion) Alignment.Top else default
+}
 
 private class OrderedDrawer(
     val tileIndex: Int,
     val placeable: Placeable,
     val anchorGeometry: FlowDrawerAnchorGeometry,
+    val fullWidth: Boolean,
 ) {
     var anchorCenterX = 0f
     var anchorTop = 0
@@ -345,8 +355,7 @@ fun FlowOptionsFlowLayout(
             val placeables = ArrayList<Placeable>(measurables.size)
             var maxBottom = 0
             measurables.fastForEachIndexed { index, measurable ->
-                val parentData = measurable.parentData as? FlowOptionParentData
-                val isFullWidth = parentData?.fullWidth == true
+                val isFullWidth = measurable.parentData == FlowOptionRowPlacement.FullWidth
                 val placeable = measurable.measure(if (isFullWidth) fullWidthConstraints else itemConstraints)
                 placeables.add(placeable)
                 val bottom = lookaheadPositions.y[index] + placeable.height
@@ -381,10 +390,9 @@ fun FlowOptionsFlowLayout(
             }
 
             measurables.fastForEach { measurable ->
-                val parentData = measurable.parentData as? FlowOptionParentData
-                val isFullWidth = parentData?.fullWidth == true
+                val placement = measurable.parentData as? FlowOptionRowPlacement
 
-                if (isFullWidth) {
+                if (placement == FlowOptionRowPlacement.FullWidth) {
                     commitCurrentLine()
                     val placeable = measurable.measure(fullWidthConstraints)
                     lines.add(
@@ -412,6 +420,8 @@ fun FlowOptionsFlowLayout(
                         currentLine.width += horizontalSpacingPx + placeable.width
                     }
                     currentLine.height = maxOf(currentLine.height, placeable.height)
+                    currentLine.hasInlineExpansion = currentLine.hasInlineExpansion ||
+                        placement == FlowOptionRowPlacement.ExpandedInline
                     currentLine.placeables.add(placeable)
                 }
             }
@@ -443,8 +453,9 @@ fun FlowOptionsFlowLayout(
                 var itemIndex = 0
                 lines.fastForEach { line ->
                     var x = 0
+                    val alignment = line.alignment(verticalAlignment)
                     line.placeables.fastForEach { placeable ->
-                        val yOffset = verticalAlignment.align(
+                        val yOffset = alignment.align(
                             size = placeable.height,
                             space = line.height,
                         )
@@ -472,8 +483,9 @@ fun FlowOptionsFlowLayout(
                     var y = 0
                     lines.fastForEach { line ->
                         var x = 0
+                        val alignment = line.alignment(verticalAlignment)
                         line.placeables.fastForEach { placeable ->
-                            val yOffset = verticalAlignment.align(
+                            val yOffset = alignment.align(
                                 size = placeable.height,
                                 space = line.height,
                             )
@@ -490,7 +502,7 @@ fun FlowOptionsFlowLayout(
 
 /**
  * Model C layout: tiles remain permanently anchored in their wrapping rows (zero horizontal
- * reflow), while any active full-width drawer panels are inserted directly beneath the row
+ * reflow), while any active drawer panels are inserted directly beneath the row
  * containing their anchor tile.
  */
 @Composable
@@ -577,11 +589,11 @@ internal fun FlowOptionsDrawerLayout(
                 val data = measurable.parentData as? FlowDrawerPanelElement ?: return@fastForEach
                 val position = positions.getOrDefault(data.anchorKey, -1L)
                 if (position == -1L) return@fastForEach
-                val placeable = measurable.measure(fullWidthConstraints)
+                val placeable = measurable.measure(if (data.fullWidth) fullWidthConstraints else tileConstraints)
                 if (placeable.height > 0) {
                     val rowIndex = unpackInt1(position)
                     val bucket = rows[rowIndex] ?: ArrayList<OrderedDrawer>(2).also { rows[rowIndex] = it }
-                    bucket.add(OrderedDrawer(unpackInt2(position), placeable, data.anchorGeometry))
+                    bucket.add(OrderedDrawer(unpackInt2(position), placeable, data.anchorGeometry, data.fullWidth))
                 }
             }
             rows
@@ -600,6 +612,7 @@ internal fun FlowOptionsDrawerLayout(
                 rowDrawers.fastForEachIndexed { drawerIndex, drawer ->
                     val gap = if (drawerIndex == 0) drawerTopSpacingPx else verticalSpacingPx
                     totalHeight += gap + drawer.placeable.height
+                    if (!drawer.fullWidth) maxRowWidth = maxOf(maxRowWidth, drawer.placeable.width)
                 }
             }
         }
@@ -623,7 +636,7 @@ internal fun FlowOptionsDrawerLayout(
                 line.placeables.fastForEachIndexed { tileIndex, placeable ->
                     val tileTop = y + verticalAlignment.align(size = placeable.height, space = line.height)
                     placeable.placeRelative(x = x, y = tileTop)
-                    if (publishAnchorGeometry && rowDrawers != null) {
+                    if (rowDrawers != null) {
                         while (nextDrawerIndex < rowDrawers.size && rowDrawers[nextDrawerIndex].tileIndex == tileIndex) {
                             val drawer = rowDrawers[nextDrawerIndex++]
                             val centerFromStart = x + placeable.width / 2f
@@ -636,11 +649,18 @@ internal fun FlowOptionsDrawerLayout(
                 y += line.height
                 rowDrawers?.fastForEachIndexed { drawerIndex, drawer ->
                     y += if (drawerIndex == 0) drawerTopSpacingPx else verticalSpacingPx
+                    val rightmostLeft = layoutWidth - drawer.placeable.width
+                    val panelLeft = if (drawer.fullWidth) {
+                        if (isRtl) rightmostLeft else 0
+                    } else {
+                        (drawer.anchorCenterX - drawer.placeable.width / 2f)
+                            .roundToInt()
+                            .coerceIn(0, rightmostLeft)
+                    }
                     if (publishAnchorGeometry) {
-                        val panelLeft = if (isRtl) layoutWidth - drawer.placeable.width else 0
                         drawer.anchorGeometry.update(drawer.anchorCenterX - panelLeft, y - drawer.anchorTop)
                     }
-                    drawer.placeable.placeRelative(x = 0, y = y)
+                    drawer.placeable.place(x = panelLeft, y = y)
                     y += drawer.placeable.height
                 }
             }
