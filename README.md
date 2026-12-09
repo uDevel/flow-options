@@ -2,7 +2,7 @@
 
 [![Maven Central](https://img.shields.io/maven-central/v/io.github.udevel/flow-options)](https://central.sonatype.com/artifact/io.github.udevel/flow-options)
 
-A Jetpack Compose (Material 3) library for building sectioned preference and option screens where compact tiles wrap naturally in a flow layout and expand smoothly to full width with dynamic height when tapped.
+A Jetpack Compose (Material 3) library for building sectioned preference and option screens where compact tiles wrap naturally in a flow layout and expand smoothly with dynamic width and height when tapped.
 
 ## Screenshots
 
@@ -17,8 +17,8 @@ A Jetpack Compose (Material 3) library for building sectioned preference and opt
 ## Features
 
 - **Two Expansion Styles (`FlowOptionsExpansionStyle`)**:
-  - **`InOrderReflow` (Model A)** — The tapped tile morphs to full width on its own row sized to its intrinsic height, smoothly reflowing siblings via Compose `LookaheadScope` and `Modifier.animateBounds(...)`.
-  - **`RowPreservingDrawer` (Model C)** — The tapped tile stays anchored in its original row with zero horizontal reflow while a full-width detail drawer opens beneath that row pointing to the active tile.
+  - **`InOrderReflow` (Model A)** — The tapped tile expands and smoothly reflows its siblings via Compose `LookaheadScope` and `Modifier.animateBounds(...)`. By default it occupies its own full-width row.
+  - **`RowPreservingDrawer` (Model C)** — The tapped tile stays anchored in its original row with zero horizontal reflow while a detail drawer opens beneath that row pointing to the active tile.
 - **Configurable Section Separation (`FlowOptionsSectionStyle`)**:
   - **`Divider`** *(default)* — Animated hairline `FlowOptionSectionDivider` between adjacent sections.
   - **`Card`** — Rounded Material 3 `FlowOptionSectionCard` grouping each section's header and tiles so resizing stays visually anchored to that section.
@@ -110,6 +110,7 @@ fun SettingsScreen() {
                 subtitle = "Choose light, dark, or system default",
                 icon = Icons.Rounded.DarkMode,
                 compact = compactTiles,
+                expandedWidth = FlowOptionExpandedWidth.MaxWidth(280.dp),
             ) {
                 // Any Composable content — height adjusts dynamically.
                 // Use collapse() inside FlowOptionItemScope to close this card.
@@ -128,6 +129,12 @@ fun SettingsScreen() {
     }
 }
 ```
+
+### Expanded Width
+
+`expandableOption`, `FlowOptionCard`, and `FlowOptionDrawerPanel` default to `FlowOptionExpandedWidth.FullWidth`. Use `MaxWidth(280.dp)` to wrap expanded content up to the cap and the available width, or `MaxWidth(Dp.Infinity)` to wrap up to the available width. Content using `fillMaxWidth()` can fill the available width up to the cap.
+
+In `InOrderReflow`, a capped card shares its row with siblings when they fit. The expanded card and its row neighbors align at the top. In `RowPreservingDrawer`, a capped panel centers under its trigger as far as the container edges allow. The caret points toward the trigger within the panel's straight top edge and is omitted when there is no room for it.
 
 ### Section Separation Styles
 
@@ -189,6 +196,7 @@ FlowOptionsFlowLayout(
 | `FlowOptionsState` / `rememberFlowOptionsState` | Manages `expandedKeys`, `expansionMode`, `isExpanded`, `toggle`, `expand`, `collapse`, and `collapseAll`. |
 | `FlowOptionsExpansionMode` | `Single` (accordion) or `Multiple` (concurrent expansions). |
 | `FlowOptionsExpansionStyle` | `InOrderReflow` (Model A morphing card) or `RowPreservingDrawer` (Model C anchored tile + drawer panel). |
+| `FlowOptionExpandedWidth` | `FullWidth` (default) or `MaxWidth` (wraps up to a cap). |
 | `FlowOptionsSectionStyle` | `None` (spacing only), `Divider` (animated hairline divider), or `Card` (rounded Material 3 section container). |
 | `FlowOptionsFlowLayout` | Custom Compose `Layout` that wraps compact items and places full-width items on their own row. |
 | `Modifier.flowOptionFullWidth` | Parent-data modifier marking a child inside `FlowOptionsFlowLayout` to span full width. |
@@ -196,7 +204,7 @@ FlowOptionsFlowLayout(
 | `FlowOptionSectionDivider` | Default Material 3 hairline divider rendered between adjacent sections in `Divider` style. |
 | `FlowOptionSectionCard` | Default Material 3 rounded container card wrapping each section in `Card` style. |
 | `FlowOptionCard` | Morphing Material 3 expandable preference card for `InOrderReflow` with animated corners, border, chevron, and content visibility. |
-| `FlowOptionDrawerTriggerTile` / `FlowOptionDrawerPanel` | Anchored trigger tile and pointer-attached full-width detail panel for `RowPreservingDrawer`. |
+| `FlowOptionDrawerTriggerTile` / `FlowOptionDrawerPanel` | Anchored trigger tile and pointer-attached detail panel for `RowPreservingDrawer`. |
 | `FlowOptionToggleTile` | Compact Material 3 inline boolean toggle tile. |
 | `FlowOptionActionTile` | Compact Material 3 clickable action tile with optional destructive styling. |
 | `FlowOptionsDefaults` | Default spacing values, default section divider/card composables, and spring `BoundsTransform`. |

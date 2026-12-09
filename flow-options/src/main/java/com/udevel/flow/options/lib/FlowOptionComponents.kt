@@ -7,10 +7,10 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.expandVertically
+import androidx.compose.animation.expandIn
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.shrinkOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,11 +20,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DividerDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,10 +59,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ApproachLayoutModifierNode
 import androidx.compose.ui.layout.ApproachMeasureScope
 import androidx.compose.ui.layout.HorizontalAlignmentLine
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.Measured
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.InspectorInfo
@@ -80,6 +85,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import kotlin.math.min
 
 private val CollapsedTileShape = RoundedCornerShape(14.dp)
@@ -87,7 +93,7 @@ private val ExpandedCardShape = RoundedCornerShape(20.dp)
 private val SectionCardShape = RoundedCornerShape(24.dp)
 
 private class LookaheadSizeNode(
-    var preserveHeight: Boolean,
+    var preserveBodySize: Boolean,
 ) : Modifier.Node(), ApproachLayoutModifierNode {
     // Remember the last positive lookahead dimensions so exiting AnimatedVisibility content
     // stays laid out cleanly instead of re-wrapping narrower while the card collapses.
@@ -110,8 +116,11 @@ private class LookaheadSizeNode(
 
         val targetWidth = if (lookaheadSize.width > 0) lookaheadSize.width else lastPositiveWidth
         val targetHeight = if (lookaheadSize.height > 0) lookaheadSize.height else lastPositiveHeight
-        val overrideWidth = targetWidth > 0 && constraints.maxWidth < targetWidth
-        val overrideHeight = preserveHeight &&
+        // Measure the body at its destination width even when the outer card is still wider.
+        val maxWidth = constraints.maxWidth
+        val overrideWidth = targetWidth > 0 &&
+            (maxWidth < targetWidth || preserveBodySize && maxWidth > targetWidth)
+        val overrideHeight = preserveBodySize &&
             targetHeight > 0 &&
             constraints.hasBoundedHeight &&
             constraints.maxHeight < targetHeight
@@ -137,54 +146,88 @@ private class LookaheadSizeNode(
 }
 
 private data class LookaheadSizeElement(
-    val preserveHeight: Boolean,
+    val preserveBodySize: Boolean,
 ) : ModifierNodeElement<LookaheadSizeNode>() {
-    override fun create(): LookaheadSizeNode = LookaheadSizeNode(preserveHeight)
+    override fun create(): LookaheadSizeNode = LookaheadSizeNode(preserveBodySize)
 
     override fun update(node: LookaheadSizeNode) {
-        node.preserveHeight = preserveHeight
+        node.preserveBodySize = preserveBodySize
     }
 
     override fun InspectorInfo.inspectableProperties() {
         name = "measureAtLookaheadSize"
-        properties["preserveHeight"] = preserveHeight
+        properties["preserveBodySize"] = preserveBodySize
     }
 }
 
 private fun Modifier.measureAtLookaheadWidth(): Modifier =
-    this then LookaheadSizeElement(preserveHeight = false)
+    this then LookaheadSizeElement(preserveBodySize = false)
 
 private fun Modifier.measureAtLookaheadSize(): Modifier =
-    this then LookaheadSizeElement(preserveHeight = true)
+    this then LookaheadSizeElement(preserveBodySize = true)
 
-private class FillApproachMaxWidthNode : Modifier.Node(), ApproachLayoutModifierNode {
-    override fun isMeasurementApproachInProgress(lookaheadSize: IntSize): Boolean = false
+private fun Modifier.expandedWidth(width: FlowOptionExpandedWidth): Modifier = when (width) {
+    FlowOptionExpandedWidth.FullWidth -> fillMaxWidth()
+    is FlowOptionExpandedWidth.MaxWidth -> widthIn(max = width.maxWidth)
+}
 
-    override fun ApproachMeasureScope.approachMeasure(
-        measurable: Measurable,
-        constraints: Constraints,
-    ): MeasureResult {
-        val targetConstraints = if (constraints.hasBoundedWidth && constraints.minWidth < constraints.maxWidth) {
-            constraints.copy(minWidth = constraints.maxWidth)
+@Composable
+private fun ExpandablePanelLayout(
+    modifier: Modifier,
+    wrapWidth: Boolean,
+    header: @Composable () -> Unit,
+    divider: @Composable () -> Unit = {},
+    body: @Composable () -> Unit,
+) {
+    Layout(contents = listOf(header, divider, body), modifier = modifier) { (headers, dividers, bodies), constraints ->
+        val childConstraints = constraints.copy(minHeight = 0)
+        val header: Placeable
+        val body: Placeable?
+        if (wrapWidth && constraints.minWidth != constraints.maxWidth) {
+            body = bodies.singleOrNull()?.measure(childConstraints.copy(minWidth = 0))
+            val bodyWidth = if (body != null && body.height > 0) body.width else 0
+            header = headers.single().measure(
+                childConstraints.copy(minWidth = maxOf(constraints.minWidth, bodyWidth)),
+            )
         } else {
-            constraints
+            header = headers.single().measure(childConstraints)
+            body = bodies.singleOrNull()?.measure(childConstraints.offset(vertical = -header.height))
         }
-        val placeable = measurable.measure(targetConstraints)
-        return layout(placeable.width, placeable.height) {
-            placeable.placeRelative(0, 0)
+
+        val bodyHeight = body?.height ?: 0
+        val bodyWidth = body?.takeIf { it.height > 0 }?.width ?: 0
+        val width = constraints.constrainWidth(maxOf(header.width, bodyWidth))
+        val height = constraints.constrainHeight(header.height + bodyHeight)
+        // The body reserves this space so the divider follows its height animation.
+        val dividerHeight = minOf(bodyHeight, height - header.height)
+        val divider = dividers.singleOrNull()?.takeIf { dividerHeight > 0 }?.measure(
+            Constraints(minWidth = width, maxWidth = width, maxHeight = dividerHeight),
+        )
+        layout(width, height) {
+            header.placeRelative(0, 0)
+            body?.placeRelative(0, header.height)
+            divider?.placeRelative(0, header.height)
         }
     }
 }
 
-private data object FillApproachMaxWidthElement : ModifierNodeElement<FillApproachMaxWidthNode>() {
-    override fun create(): FillApproachMaxWidthNode = FillApproachMaxWidthNode()
-    override fun update(node: FillApproachMaxWidthNode) = Unit
-    override fun InspectorInfo.inspectableProperties() {
-        name = "fillApproachMaxWidth"
-    }
+@Composable
+private fun FlowOptionPanelDivider() {
+    HorizontalDivider(
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+        modifier = Modifier.padding(horizontal = 14.dp),
+    )
 }
 
-private fun Modifier.fillApproachMaxWidth(): Modifier = this then FillApproachMaxWidthElement
+@Composable
+private fun FlowOptionPanelBody(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Box(modifier.padding(horizontal = 14.dp, vertical = 14.dp)) {
+        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface, content = content)
+    }
+}
 
 /**
  * Spaces leading items by [spacing] and pins the trailing item (e.g., chevron) to the end edge
@@ -453,6 +496,41 @@ fun FlowOptionCard(
     badge: (@Composable () -> Unit)? = null,
     expandedContent: @Composable () -> Unit,
 ) {
+    FlowOptionCard(
+        title = title,
+        isExpanded = isExpanded,
+        onToggle = onToggle,
+        modifier = modifier,
+        valueSummary = valueSummary,
+        subtitle = subtitle,
+        icon = icon,
+        compact = compact,
+        enabled = enabled,
+        accentColor = accentColor,
+        badge = badge,
+        expandedWidth = FlowOptionExpandedWidth.FullWidth,
+        expandedContent = expandedContent,
+    )
+}
+
+/** An expandable card with a configurable width for its expanded content. */
+@Composable
+fun FlowOptionCard(
+    title: String,
+    isExpanded: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+    valueSummary: String? = null,
+    subtitle: String? = null,
+    icon: ImageVector? = null,
+    compact: Boolean = false,
+    enabled: Boolean = true,
+    accentColor: Color? = null,
+    badge: (@Composable () -> Unit)? = null,
+    expandedWidth: FlowOptionExpandedWidth,
+    expandedContent: @Composable () -> Unit,
+) {
+    val wrapWidth = expandedWidth is FlowOptionExpandedWidth.MaxWidth
     val colorScheme = MaterialTheme.colorScheme
     val isInSectionCard = LocalFlowOptionsSectionStyle.current == FlowOptionsSectionStyle.Card
     val cornerRadiusState = animateDpAsState(
@@ -501,9 +579,9 @@ fun FlowOptionCard(
     val verticalPadding = if (compact) 8.dp else 12.dp
     val horizontalPadding = if (compact) 12.dp else 14.dp
 
-    Column(
-        modifier = modifier
-            .then(if (isExpanded) Modifier.fillMaxWidth() else Modifier)
+    val panelModifier =
+        modifier
+            .then(if (isExpanded) Modifier.expandedWidth(expandedWidth) else Modifier)
             .semantics { isTraversalGroup = true }
             .graphicsLayer {
                 shadowElevation = if (isExpanded) 2.dp.toPx() else 0f
@@ -537,11 +615,10 @@ fun FlowOptionCard(
                         )
                     }
                 }
-            },
-    ) {
+            }
+    val header: @Composable () -> Unit = {
         Row(
             modifier = Modifier
-                .then(if (isExpanded) Modifier.fillMaxWidth() else Modifier.fillApproachMaxWidth())
                 .graphicsLayer {
                     shape = clipShape.value
                     clip = true
@@ -606,7 +683,7 @@ fun FlowOptionCard(
                     .then(
                         if (isExpanded) {
                             Modifier
-                                .weight(1f)
+                                .weight(1f, fill = !wrapWidth)
                                 .clipToBounds()
                                 .measureAtLookaheadWidth()
                         } else {
@@ -673,49 +750,56 @@ fun FlowOptionCard(
                     },
             )
         }
-
+    }
+    val body: @Composable () -> Unit = {
         AnimatedVisibility(
             visible = isExpanded,
+            // Keep the reveal anchored while animateBounds changes the card's width.
             enter = fadeIn(animationSpec = spring(stiffness = Spring.StiffnessMediumLow)) +
-                expandVertically(
+                expandIn(
                     animationSpec = spring(
                         dampingRatio = Spring.DampingRatioNoBouncy,
                         stiffness = Spring.StiffnessMediumLow,
                     ),
-                    expandFrom = Alignment.Top,
+                    expandFrom = Alignment.TopStart,
+                    initialSize = { IntSize(it.width, 0) },
                 ),
             exit = fadeOut(animationSpec = spring(stiffness = Spring.StiffnessMedium)) +
-                shrinkVertically(
+                shrinkOut(
                     animationSpec = spring(
                         dampingRatio = Spring.DampingRatioNoBouncy,
                         stiffness = Spring.StiffnessMediumLow,
                     ),
-                    shrinkTowards = Alignment.Top,
+                    shrinkTowards = Alignment.TopStart,
+                    targetSize = { IntSize(it.width, 0) },
                 ),
         ) {
             Column(
                 modifier = Modifier
-                    .fillMaxWidth()
+                    .then(if (wrapWidth) Modifier else Modifier.fillMaxWidth())
                     .clipToBounds()
                     .measureAtLookaheadSize(),
             ) {
-                HorizontalDivider(
-                    color = colorScheme.outlineVariant.copy(alpha = 0.5f),
-                    modifier = Modifier.padding(horizontal = 14.dp),
-                )
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 14.dp),
-                ) {
-                    CompositionLocalProvider(
-                    LocalContentColor provides colorScheme.onSurface,
+                if (wrapWidth) {
+                    Spacer(Modifier.height(DividerDefaults.Thickness))
+                } else {
+                    FlowOptionPanelDivider()
+                }
+                FlowOptionPanelBody(
+                    modifier = if (wrapWidth) Modifier else Modifier.fillMaxWidth(),
                     content = expandedContent,
                 )
-                }
             }
         }
     }
+
+    ExpandablePanelLayout(
+        modifier = panelModifier,
+        wrapWidth = wrapWidth,
+        header = header,
+        divider = { if (wrapWidth) FlowOptionPanelDivider() },
+        body = body,
+    )
 }
 
 /**
@@ -916,6 +1000,41 @@ fun FlowOptionDrawerPanel(
     cornerRadius: Dp = 20.dp,
     content: @Composable () -> Unit,
 ) {
+    FlowOptionDrawerPanel(
+        title = title,
+        onCollapse = onCollapse,
+        anchorCenterXProvider = anchorCenterXProvider,
+        modifier = modifier,
+        subtitle = subtitle,
+        icon = icon,
+        accentColor = accentColor,
+        badge = badge,
+        pointerWidth = pointerWidth,
+        pointerHeight = pointerHeight,
+        cornerRadius = cornerRadius,
+        expandedWidth = FlowOptionExpandedWidth.FullWidth,
+        content = content,
+    )
+}
+
+/** A drawer panel with a configurable width. */
+@Composable
+fun FlowOptionDrawerPanel(
+    title: String,
+    onCollapse: () -> Unit,
+    anchorCenterXProvider: () -> Float?,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    icon: ImageVector? = null,
+    accentColor: Color? = null,
+    badge: (@Composable () -> Unit)? = null,
+    pointerWidth: Dp = FlowOptionsDefaults.DrawerPointerWidth,
+    pointerHeight: Dp = FlowOptionsDefaults.DrawerPointerHeight,
+    cornerRadius: Dp = 20.dp,
+    expandedWidth: FlowOptionExpandedWidth,
+    content: @Composable () -> Unit,
+) {
+    val wrapWidth = expandedWidth is FlowOptionExpandedWidth.MaxWidth
     val colorScheme = MaterialTheme.colorScheme
     val isInSectionCard = LocalFlowOptionsSectionStyle.current == FlowOptionsSectionStyle.Card
     val activeAccent = accentColor ?: colorScheme.primary
@@ -930,39 +1049,45 @@ fun FlowOptionDrawerPanel(
     }
     val cachedPath = remember { Path() }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
+    val panelModifier =
+        modifier
+            .expandedWidth(expandedWidth)
             .semantics { isTraversalGroup = true }
             .drawWithCache {
                 val strokeWidthPx = 1.5.dp.toPx()
                 val stroke = Stroke(width = strokeWidthPx)
                 val inset = strokeWidthPx / 2f
                 val pointerH = pointerHeight.toPx()
-                val halfPointerW = pointerWidth.toPx() / 2f
                 val bodyTop = pointerH + inset
                 val left = inset
                 val right = size.width - inset
                 val bottom = size.height - inset
-                val r = cornerRadius.toPx()
-                    .coerceAtMost((size.height - pointerH) / 2f)
+                val r = minOf(cornerRadius.toPx(), (bottom - bodyTop) / 2f, (right - left) / 2f)
                     .coerceAtLeast(0f)
+                val halfPointerW = minOf(pointerWidth.toPx() / 2f, (right - left) / 2f - r)
+                val hasPointer = halfPointerW > 0f && pointerH > 0f
                 val minTipX = left + r + halfPointerW
                 val maxTipX = (right - r - halfPointerW).coerceAtLeast(minTipX)
 
                 var builtTipX = Float.NaN
 
                 onDrawBehind {
-                    val rawCenterX = anchorCenterXProvider() ?: (size.width / 2f)
-                    val tipX = rawCenterX.coerceIn(minTipX, maxTipX)
+                    if (right <= left || bottom <= bodyTop) return@onDrawBehind
+                    val tipX = if (hasPointer) {
+                        (anchorCenterXProvider() ?: (size.width / 2f)).coerceIn(minTipX, maxTipX)
+                    } else {
+                        0f
+                    }
 
                     if (tipX != builtTipX) {
                         builtTipX = tipX
                         cachedPath.rewind()
                         cachedPath.moveTo(left + r, bodyTop)
-                        cachedPath.lineTo(tipX - halfPointerW, bodyTop)
-                        cachedPath.lineTo(tipX, inset)
-                        cachedPath.lineTo(tipX + halfPointerW, bodyTop)
+                        if (hasPointer) {
+                            cachedPath.lineTo(tipX - halfPointerW, bodyTop)
+                            cachedPath.lineTo(tipX, inset)
+                            cachedPath.lineTo(tipX + halfPointerW, bodyTop)
+                        }
                         cachedPath.lineTo(right - r, bodyTop)
                         cachedPath.arcTo(
                             rect = Rect(right - 2 * r, bodyTop, right, bodyTop + 2 * r),
@@ -999,14 +1124,13 @@ fun FlowOptionDrawerPanel(
                 }
             }
             .padding(top = pointerHeight)
-            .clip(bodyShape),
-    ) {
+            .clip(bodyShape)
+    val header: @Composable () -> Unit = {
         Row(
             modifier = Modifier
-                .fillMaxWidth()
                 .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = if (wrapWidth) CardHeaderArrangement else Arrangement.spacedBy(10.dp),
         ) {
             if (icon != null) {
                 Box(
@@ -1026,7 +1150,7 @@ fun FlowOptionDrawerPanel(
                 }
             }
 
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f, fill = !wrapWidth)) {
                 Text(
                     text = title,
                     modifier = Modifier.semantics { heading() },
@@ -1045,38 +1169,48 @@ fun FlowOptionDrawerPanel(
                 }
             }
 
-            if (badge != null) {
-                CompositionLocalProvider(LocalContentColor provides colorScheme.onSurface, content = badge)
+            val closeButton: @Composable (Modifier) -> Unit = { buttonModifier ->
+                IconButton(onClick = onCollapse, modifier = buttonModifier.size(36.dp)) {
+                    Icon(
+                        imageVector = FlowOptionIcons.Close,
+                        contentDescription = "Close $title",
+                        tint = colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
-
-            IconButton(
-                onClick = onCollapse,
-                modifier = Modifier
-                    .align(Alignment.Top)
-                    .size(36.dp),
-            ) {
-                Icon(
-                    imageVector = FlowOptionIcons.Close,
-                    contentDescription = "Close $title",
-                    tint = colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
-                )
+            if (wrapWidth && badge != null) {
+                Row(
+                    modifier = Modifier.align(Alignment.Top),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CompositionLocalProvider(LocalContentColor provides colorScheme.onSurface, content = badge)
+                    closeButton(Modifier)
+                }
+            } else {
+                if (badge != null) {
+                    CompositionLocalProvider(LocalContentColor provides colorScheme.onSurface, content = badge)
+                }
+                closeButton(Modifier.align(Alignment.Top))
             }
-        }
-
-        HorizontalDivider(
-            color = colorScheme.outlineVariant.copy(alpha = 0.5f),
-            modifier = Modifier.padding(horizontal = 14.dp),
-        )
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 14.dp),
-        ) {
-            CompositionLocalProvider(LocalContentColor provides colorScheme.onSurface, content = content)
         }
     }
+
+    ExpandablePanelLayout(
+        modifier = panelModifier,
+        wrapWidth = wrapWidth,
+        header = header,
+        divider = { FlowOptionPanelDivider() },
+        body = {
+            FlowOptionPanelBody(
+                modifier = Modifier
+                    .then(if (wrapWidth) Modifier else Modifier.fillMaxWidth())
+                    .padding(top = DividerDefaults.Thickness),
+                content = content,
+            )
+        },
+    )
 }
 
 /**

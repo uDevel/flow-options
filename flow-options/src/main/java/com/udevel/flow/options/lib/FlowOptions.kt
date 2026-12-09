@@ -89,6 +89,7 @@ private class FlowOptionItemScopeImpl(
 internal data class FlowOptionItemDefinition(
     val key: Any,
     val forceFullWidth: Boolean,
+    val expandedWidth: FlowOptionExpandedWidth = FlowOptionExpandedWidth.FullWidth,
     val reflowContent: @Composable FlowOptionItemScope.() -> Unit,
     val drawerTileContent: @Composable FlowOptionItemScope.() -> Unit,
     val drawerPanelContent: (@Composable FlowOptionItemScope.(anchorCenterXProvider: () -> Float?) -> Unit)? = null,
@@ -150,6 +151,36 @@ interface FlowOptionSectionScope {
             enabled = enabled,
             accentColor = accentColor,
             badge = badge,
+            expandedWidth = FlowOptionExpandedWidth.FullWidth,
+            expandedContent = expandedContent,
+        )
+    }
+
+    /** Adds an expandable option with a width policy for its expanded content. */
+    fun expandableOption(
+        key: Any,
+        title: String,
+        valueSummary: String? = null,
+        subtitle: String? = null,
+        icon: ImageVector? = null,
+        compact: Boolean = false,
+        enabled: Boolean = true,
+        accentColor: Color? = null,
+        badge: (@Composable () -> Unit)? = null,
+        expandedWidth: FlowOptionExpandedWidth,
+        expandedContent: @Composable FlowOptionItemScope.() -> Unit,
+    ) {
+        addExpandableOption(
+            key = key,
+            title = title,
+            valueSummary = valueSummary,
+            subtitle = subtitle,
+            icon = icon,
+            compact = compact,
+            enabled = enabled,
+            accentColor = accentColor,
+            badge = badge,
+            expandedWidth = expandedWidth,
             expandedContent = expandedContent,
         )
     }
@@ -215,12 +246,14 @@ private fun FlowOptionSectionScope.addExpandableOption(
     enabled: Boolean,
     accentColor: Color?,
     badge: (@Composable () -> Unit)?,
+    expandedWidth: FlowOptionExpandedWidth,
     expandedContent: @Composable FlowOptionItemScope.() -> Unit,
 ) {
     if (this is FlowOptionSectionScopeImpl) {
         items += FlowOptionItemDefinition(
             key = key,
             forceFullWidth = false,
+            expandedWidth = expandedWidth,
             reflowContent = {
                 FlowOptionCard(
                     title = title,
@@ -233,6 +266,7 @@ private fun FlowOptionSectionScope.addExpandableOption(
                     enabled = enabled,
                     accentColor = accentColor,
                     badge = badge,
+                    expandedWidth = expandedWidth,
                     expandedContent = { expandedContent() },
                 )
             },
@@ -258,6 +292,7 @@ private fun FlowOptionSectionScope.addExpandableOption(
                     icon = icon,
                     accentColor = accentColor,
                     badge = badge,
+                    expandedWidth = expandedWidth,
                     content = { expandedContent() },
                 )
             },
@@ -275,6 +310,7 @@ private fun FlowOptionSectionScope.addExpandableOption(
                 enabled = enabled,
                 accentColor = accentColor,
                 badge = badge,
+                expandedWidth = expandedWidth,
                 expandedContent = { expandedContent() },
             )
         }
@@ -725,6 +761,7 @@ private fun FlowOptionSectionBody(
                                     FlowOptionDrawerPanelItem(
                                         itemKey = item.key,
                                         panelContent = panelContent,
+                                        expandedWidth = item.expandedWidth,
                                         state = params.state,
                                         autoBringIntoView = params.autoBringIntoView,
                                         scrollState = params.resolvedScrollState,
@@ -764,7 +801,14 @@ private fun FlowOptionReflowItem(
     val itemScope = remember(state, item.key) {
         FlowOptionItemScopeImpl(itemKey = item.key, state = state)
     }
-    val isFullWidth = item.forceFullWidth || isExpanded
+    // The capped card applies its width inside animateBounds so the approach pass can still
+    // measure and place the card at its in-flight width.
+    val placement = when {
+        item.forceFullWidth -> FlowOptionRowPlacement.FullWidth
+        !isExpanded -> FlowOptionRowPlacement.Compact
+        item.expandedWidth == FlowOptionExpandedWidth.FullWidth -> FlowOptionRowPlacement.FullWidth
+        else -> FlowOptionRowPlacement.ExpandedInline
+    }
     val bringIntoViewHandle = rememberBringIntoViewOnExpand(
         isExpanded = isExpanded,
         enabled = autoBringIntoView,
@@ -791,7 +835,7 @@ private fun FlowOptionReflowItem(
     Box(
         propagateMinConstraints = true,
         modifier = Modifier
-            .flowOptionFullWidth(isFullWidth)
+            .flowOptionRowPlacement(placement)
             .zIndex(itemZIndex)
             .animateBounds(
                 lookaheadScope = lookaheadScope,
@@ -916,6 +960,7 @@ private fun FlowOptionDrawerTileItem(
 private fun FlowOptionDrawerPanelItem(
     itemKey: Any,
     panelContent: @Composable FlowOptionItemScope.(anchorCenterXProvider: () -> Float?) -> Unit,
+    expandedWidth: FlowOptionExpandedWidth,
     state: FlowOptionsState,
     autoBringIntoView: Boolean,
     scrollState: ScrollState?,
@@ -943,10 +988,11 @@ private fun FlowOptionDrawerPanelItem(
         ParentFlowOption(state = state, itemKey = itemKey)
     }
 
+    val fullWidth = expandedWidth == FlowOptionExpandedWidth.FullWidth
     AnimatedVisibility(
         visible = isExpanded,
         modifier = Modifier
-            .flowDrawerPanel(itemKey, anchorGeometry)
+            .flowDrawerPanel(itemKey, anchorGeometry, fullWidth)
             .trackCoordinatesOnDemand(bringIntoViewHandle.itemRef)
             .then(
                 if (scrollState == null && autoBringIntoView) {
@@ -976,7 +1022,7 @@ private fun FlowOptionDrawerPanelItem(
             ),
         ),
     ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
+        Box(modifier = if (fullWidth) Modifier.fillMaxWidth() else Modifier) {
             CompositionLocalProvider(LocalParentFlowOption provides parentOption) {
                 panelContent.invoke(itemScope) { anchorGeometry.centerXInPanel }
             }

@@ -91,6 +91,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.udevel.flow.options.lib.FlowOptionExpandedWidth
 import com.udevel.flow.options.lib.FlowOptions
 import com.udevel.flow.options.lib.FlowOptionsDefaults
 import com.udevel.flow.options.lib.FlowOptionsExpansionMode
@@ -466,6 +467,7 @@ fun FlowOptionsSampleScreen(
                         subtitle = "Pick a primary highlight color",
                         icon = Icons.Rounded.ColorLens,
                         compact = compactTiles,
+                        expandedWidth = FlowOptionExpandedWidth.MaxWidth(260.dp),
                         badge = {
                             Box(
                                 modifier = Modifier
