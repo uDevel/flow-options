@@ -129,6 +129,8 @@ fun SettingsScreen() {
 }
 ```
 
+Use stable keys for sections and items. Section keys must be unique within a container, and item keys must be unique across all of its sections. Sections and items may use the same key. Nested containers with their own state may reuse keys. Use saveable keys such as strings if expansion should survive recreation.
+
 ### Section Separation Styles
 
 Switch between whitespace, animated hairline dividers, or Material 3 section cards via `sectionStyle` — or customize the divider/card composable directly:

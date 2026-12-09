@@ -58,6 +58,9 @@ enum class FlowOptionsSectionStyle {
 
 /**
  * State holder managing expansion state for a [FlowOptions] layout.
+ *
+ * Expansion is keyed by item key across all sections. Use separate instances for containers
+ * that should expand independently.
  */
 @Stable
 class FlowOptionsState(
