@@ -1,6 +1,5 @@
 package com.udevel.flow.options.lib
 
-import androidx.collection.MutableObjectLongMap
 import androidx.compose.animation.BoundsTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector4D
@@ -41,7 +40,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-// ── Parent data for Model A (InOrderReflow) ──────────────────────────────────────────────────────────
+// ── Tile row placement ─────────────────────────────────────────────────────────────────────────────
 
 internal enum class FlowOptionRowPlacement {
     Compact,
@@ -81,43 +80,8 @@ fun Modifier.flowOptionFullWidth(fullWidth: Boolean = true): Modifier =
 
 // ── Parent data for Model C (RowPreservingDrawer) ──────────────────────────────────
 
-internal data class FlowDrawerTileParentData(
-    val key: Any,
-    val fullWidth: Boolean = false,
-)
-
-private class FlowDrawerTileNode(
-    var key: Any,
-    var fullWidth: Boolean,
-) : Modifier.Node(), ParentDataModifierNode {
-    override fun Density.modifyParentData(parentData: Any?): Any {
-        return FlowDrawerTileParentData(key = key, fullWidth = fullWidth)
-    }
-}
-
-private data class FlowDrawerTileElement(
-    val key: Any,
-    val fullWidth: Boolean,
-) : ModifierNodeElement<FlowDrawerTileNode>() {
-    override fun create(): FlowDrawerTileNode = FlowDrawerTileNode(key = key, fullWidth = fullWidth)
-
-    override fun update(node: FlowDrawerTileNode) {
-        node.key = key
-        node.fullWidth = fullWidth
-    }
-
-    override fun InspectorInfo.inspectableProperties() {
-        name = "flowDrawerTile"
-        properties["key"] = key
-        properties["fullWidth"] = fullWidth
-    }
-}
-
-internal fun Modifier.flowDrawerTile(key: Any, fullWidth: Boolean = false): Modifier =
-    this then FlowDrawerTileElement(key = key, fullWidth = fullWidth)
-
 private data class FlowDrawerPanelElement(
-    val anchorKey: Any,
+    val anchorIndex: Int,
     val anchorGeometry: FlowDrawerAnchorGeometry,
     val fullWidth: Boolean,
 ) : ModifierNodeElement<FlowDrawerPanelNode>() {
@@ -129,7 +93,7 @@ private data class FlowDrawerPanelElement(
 
     override fun InspectorInfo.inspectableProperties() {
         name = "flowDrawerPanel"
-        properties["anchorKey"] = anchorKey
+        properties["anchorIndex"] = anchorIndex
     }
 }
 
@@ -140,10 +104,10 @@ private class FlowDrawerPanelNode(
 }
 
 internal fun Modifier.flowDrawerPanel(
-    anchorKey: Any,
+    anchorIndex: Int,
     anchorGeometry: FlowDrawerAnchorGeometry,
     fullWidth: Boolean,
-): Modifier = this then FlowDrawerPanelElement(anchorKey, anchorGeometry, fullWidth)
+): Modifier = this then FlowDrawerPanelElement(anchorIndex, anchorGeometry, fullWidth)
 
 /** Geometry belongs to one keyed drawer, so removing it also releases its anchor. */
 @Stable
@@ -544,8 +508,8 @@ internal fun FlowOptionsDrawerLayout(
 
         val tileLines = ArrayList<FlowRowLine>(tileMeasurables.size)
         var currentLine = FlowRowLine()
-        val tilePositionByKey = if (drawerMeasurables.isNotEmpty()) {
-            MutableObjectLongMap<Any>(tileMeasurables.size)
+        val tilePositions = if (drawerMeasurables.isNotEmpty()) {
+            LongArray(tileMeasurables.size)
         } else {
             null
         }
@@ -557,10 +521,8 @@ internal fun FlowOptionsDrawerLayout(
             }
         }
 
-        tileMeasurables.fastForEach { measurable ->
-            val parentData = measurable.parentData as? FlowDrawerTileParentData
-            val tileKey = parentData?.key
-            val isFullWidth = parentData?.fullWidth == true
+        tileMeasurables.fastForEachIndexed { index, measurable ->
+            val isFullWidth = measurable.parentData == FlowOptionRowPlacement.FullWidth
             val placeable = measurable.measure(if (isFullWidth) fullWidthConstraints else tileConstraints)
 
             val rowHasTiles = currentLine.placeables.isNotEmpty()
@@ -569,9 +531,7 @@ internal fun FlowOptionsDrawerLayout(
                 commitCurrentLine()
             }
 
-            if (tileKey != null && tilePositionByKey != null) {
-                tilePositionByKey[tileKey] = packInts(tileLines.size, currentLine.placeables.size)
-            }
+            tilePositions?.set(index, packInts(tileLines.size, currentLine.placeables.size))
             currentLine.width += if (currentLine.placeables.isEmpty()) {
                 placeable.width
             } else {
@@ -583,12 +543,12 @@ internal fun FlowOptionsDrawerLayout(
         }
         commitCurrentLine()
 
-        val drawersByRow = tilePositionByKey?.let { positions ->
+        val drawersByRow = tilePositions?.let { positions ->
             val rows = arrayOfNulls<MutableList<OrderedDrawer>>(tileLines.size)
+            // Panels use their tile's declaration index and arrive in that same order, including exits.
             drawerMeasurables.fastForEach { measurable ->
                 val data = measurable.parentData as? FlowDrawerPanelElement ?: return@fastForEach
-                val position = positions.getOrDefault(data.anchorKey, -1L)
-                if (position == -1L) return@fastForEach
+                val position = positions[data.anchorIndex]
                 val placeable = measurable.measure(if (data.fullWidth) fullWidthConstraints else tileConstraints)
                 if (placeable.height > 0) {
                     val rowIndex = unpackInt1(position)
@@ -608,7 +568,6 @@ internal fun FlowOptionsDrawerLayout(
 
             val rowDrawers = drawersByRow?.get(rowIndex)
             if (rowDrawers != null) {
-                if (rowDrawers.size > 1) rowDrawers.sortBy { it.tileIndex }
                 rowDrawers.fastForEachIndexed { drawerIndex, drawer ->
                     val gap = if (drawerIndex == 0) drawerTopSpacingPx else verticalSpacingPx
                     totalHeight += gap + drawer.placeable.height

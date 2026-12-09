@@ -855,12 +855,13 @@ private fun FlowOptionSectionBody(
                         }
                     },
                     drawersContent = {
-                        section.items.fastForEach { item ->
+                        section.items.fastForEachIndexed { anchorIndex, item ->
                             val panelContent = item.drawerPanelContent
                             if (panelContent != null) {
                                 key(item.key) {
                                     FlowOptionDrawerPanelItem(
                                         itemKey = item.key,
+                                        anchorIndex = anchorIndex,
                                         panelContent = panelContent,
                                         expandedWidth = item.expandedWidth,
                                         state = params.state,
@@ -1045,12 +1046,7 @@ private fun FlowOptionDrawerTileItem(
     }
     // Drawer panels animate their own approach height via AnimatedVisibility, so drawer tiles
     // intentionally omit animateBounds to move in lockstep with their row and section card.
-    Box(
-        modifier = Modifier.flowDrawerTile(
-            key = item.key,
-            fullWidth = item.forceFullWidth,
-        ),
-    ) {
+    Box(modifier = Modifier.flowOptionFullWidth(item.forceFullWidth)) {
         CompositionLocalProvider(LocalParentFlowOption provides parentOption) {
             item.drawerTileContent.invoke(itemScope)
         }
@@ -1060,6 +1056,7 @@ private fun FlowOptionDrawerTileItem(
 @Composable
 private fun FlowOptionDrawerPanelItem(
     itemKey: Any,
+    anchorIndex: Int,
     panelContent: @Composable FlowOptionItemScope.(anchorCenterXProvider: () -> Float?) -> Unit,
     expandedWidth: FlowOptionExpandedWidth,
     state: FlowOptionsState,
@@ -1093,7 +1090,7 @@ private fun FlowOptionDrawerPanelItem(
     AnimatedVisibility(
         visible = isExpanded,
         modifier = Modifier
-            .flowDrawerPanel(itemKey, anchorGeometry, fullWidth)
+            .flowDrawerPanel(anchorIndex, anchorGeometry, fullWidth)
             .trackCoordinatesOnDemand(bringIntoViewHandle.itemRef)
             .then(
                 if (scrollState == null && autoBringIntoView) {
