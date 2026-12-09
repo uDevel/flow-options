@@ -458,6 +458,52 @@ private data class OnDemandCoordinatesElement(
 private fun Modifier.trackCoordinatesOnDemand(ref: OnDemandCoordinatesRef): Modifier =
     this then OnDemandCoordinatesElement(ref)
 
+/**
+ * Displays a wrapping flow with reusable [layout] settings.
+ *
+ * [sectionDivider] is used between sections by default. Use [sectionCard] with
+ * [FlowOptionsSectionStyle.Card] to wrap each section. When [scrollable] is true, this
+ * container uses the supplied [scrollState] or remembers its own.
+ */
+@Composable
+fun FlowOptions(
+    layout: FlowOptionsLayout,
+    modifier: Modifier = Modifier,
+    state: FlowOptionsState = rememberFlowOptionsState(),
+    expansionStyle: FlowOptionsExpansionStyle = FlowOptionsExpansionStyle.InOrderReflow,
+    sectionStyle: FlowOptionsSectionStyle = FlowOptionsSectionStyle.Divider,
+    sectionDivider: @Composable () -> Unit = FlowOptionsDefaults.SectionDivider,
+    sectionCard: @Composable (content: @Composable () -> Unit) -> Unit = FlowOptionsDefaults.SectionCard,
+    scrollable: Boolean = true,
+    scrollState: ScrollState? = null,
+    autoBringIntoView: Boolean = true,
+    bringIntoViewPadding: Dp = FlowOptionsDefaults.BringIntoViewPadding,
+    boundsTransform: BoundsTransform = FlowOptionsDefaults.BoundsTransform,
+    content: FlowOptionsScope.() -> Unit,
+) {
+    FlowOptions(
+        modifier = modifier,
+        state = state,
+        expansionStyle = expansionStyle,
+        autoBringIntoView = autoBringIntoView,
+        bringIntoViewPadding = bringIntoViewPadding,
+        contentPadding = layout.contentPadding,
+        sectionSpacing = layout.sectionSpacing,
+        headerSpacing = layout.headerSpacing,
+        itemHorizontalSpacing = layout.itemHorizontalSpacing,
+        itemVerticalSpacing = layout.itemVerticalSpacing,
+        drawerTopSpacing = layout.drawerTopSpacing,
+        itemVerticalAlignment = layout.itemVerticalAlignment,
+        boundsTransform = boundsTransform,
+        scrollable = scrollable,
+        scrollState = scrollState,
+        sectionStyle = sectionStyle,
+        sectionDivider = sectionDivider,
+        sectionCard = sectionCard,
+        content = content,
+    )
+}
+
 /** Displays options in a wrapping flow, with an internal scroll state when [scrollable] is `true`. */
 @Composable
 fun FlowOptions(
