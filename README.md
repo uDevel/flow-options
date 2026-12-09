@@ -2,17 +2,19 @@
 
 [![Maven Central](https://img.shields.io/maven-central/v/io.github.udevel/flow-options)](https://central.sonatype.com/artifact/io.github.udevel/flow-options)
 
-A Jetpack Compose (Material 3) library for building sectioned preference and option screens where compact tiles wrap naturally in a flow layout and expand smoothly with dynamic width and height when tapped.
+A Jetpack Compose Material 3 library for building sectioned settings screens. Compact tiles wrap into rows and open inline controls or drawers beneath their row.
 
 ## Screenshots
 
-| Collapsed Flow (Divider) | In-Order Reflow (Model A) |
-| :---: | :---: |
-| <img src="docs/images/collapsed.png" alt="Collapsed flow options with section dividers" width="260" /> | <img src="docs/images/expanded_single.png" alt="Single expanded option card in Reflow mode" width="260" /> |
+These screenshots are from the sample app in this repository.
 
-| Row-Preserving Drawer (Model C) & Section Cards | Dark Theme, Multiple Mode & Section Cards |
+| Collapsed tiles with dividers | Capped Accent card in Reflow |
 | :---: | :---: |
-| <img src="docs/images/expanded_drawer_card.png" alt="Row-preserving drawer panel inside a section card" width="260" /> | <img src="docs/images/expanded_multiple_dark.png" alt="Dark theme with multiple expanded cards inside section cards" width="260" /> |
+| <img src="docs/images/collapsed.png" alt="Collapsed preference tiles separated by horizontal dividers" width="260" /> | <img src="docs/images/expanded_single.png" alt="Single mode with the capped Accent card expanded beside the Theme tile" width="260" /> |
+
+| Accent drawer inside a section card | Multiple expansions in dark theme |
+| :---: | :---: |
+| <img src="docs/images/expanded_drawer_card.png" alt="Capped Accent drawer beneath the Theme and Accent tiles inside the Appearance section card" width="260" /> | <img src="docs/images/expanded_multiple_dark.png" alt="Dark theme with Accent color and Text scale cards both expanded" width="260" /> |
 
 ## Features
 
@@ -64,15 +66,11 @@ dependencies {
 
 ## Usage
 
+The basic example works with the published dependency above. `FlowOptionExpandedWidth`, `FlowOptionsLayout`, and the `expandableOption(tile = ...)` overload are available when building from this repository.
+
 ### Basic Example
 
-> The example below uses Material icons (`Icons.Rounded.*`) for illustration. `flow-options` does not depend on `material-icons-extended` — you can pass any `ImageVector` or omit `icon`.
-
 ```kotlin
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.DensitySmall
-import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -101,16 +99,13 @@ fun SettingsScreen() {
             key = "appearance",
             title = "Appearance",
             subtitle = "Theme, color palette, and density",
-            icon = Icons.Rounded.Palette,
         ) {
             expandableOption(
                 key = "theme",
                 title = "Theme",
                 valueSummary = "System",
                 subtitle = "Choose light, dark, or system default",
-                icon = Icons.Rounded.DarkMode,
                 compact = compactTiles,
-                expandedWidth = FlowOptionExpandedWidth.MaxWidth(280.dp),
             ) {
                 // Any Composable content — height adjusts dynamically.
                 // Use collapse() inside FlowOptionItemScope to close this card.
@@ -122,7 +117,6 @@ fun SettingsScreen() {
                 title = "Compact tiles",
                 checked = compactTiles,
                 onCheckedChange = { compactTiles = it },
-                icon = Icons.Rounded.DensitySmall,
                 compact = compactTiles,
             )
         }
@@ -134,7 +128,7 @@ Use stable keys for sections and items. Section keys must be unique within a con
 
 ### Expanded Width
 
-The Material `expandableOption` overload, `FlowOptionCard`, and `FlowOptionDrawerPanel` default to `FlowOptionExpandedWidth.FullWidth`. Use `MaxWidth(280.dp)` to wrap expanded content up to the cap and the available width, or `MaxWidth(Dp.Infinity)` to wrap up to the available width. Content using `fillMaxWidth()` can fill the available width up to the cap.
+The Material `expandableOption` overload, `FlowOptionCard`, and `FlowOptionDrawerPanel` default to `FlowOptionExpandedWidth.FullWidth`. Pass `expandedWidth = FlowOptionExpandedWidth.MaxWidth(280.dp)` to wrap expanded content up to the cap and the available width. Use `MaxWidth(Dp.Infinity)` to wrap up to the available width. Content using `fillMaxWidth()` can fill the available width up to the cap.
 
 In `InOrderReflow`, a capped card shares its row with siblings when they fit. The expanded card and its row neighbors align at the top. In `RowPreservingDrawer`, a capped panel centers under its trigger as far as the container edges allow. The caret points toward the trigger within the panel's straight top edge and is omitted when there is no room for it.
 
@@ -246,6 +240,8 @@ FlowOptionsFlowLayout(
 # Run instrumented UI tests on a connected device or emulator
 ./gradlew :app:connectedDebugAndroidTest
 ```
+
+Open the **Flow Options** sample after installing. Use the sliders icon to show the demo controls, then tap **Accent** in **Reflow (A)** and **Drawer (C)** to compare how the same content opens. For the dark screenshot, choose **Reflow (A)**, **Multiple**, and **Card**, switch to dark theme from the top bar, and open **Accent** and **Text scale**.
 
 ## License
 

@@ -41,7 +41,7 @@ dependencies {
     testImplementation(libs.junit)
 }
 
-val libraryVersion = providers.gradleProperty("VERSION_NAME").getOrElse("0.1.3")
+val libraryVersion = providers.gradleProperty("VERSION_NAME").getOrElse("0.1.4")
 val shouldSignPublications = providers.gradleProperty("signingInMemoryKey").isPresent ||
     providers.gradleProperty("signing.keyId").isPresent ||
     providers.gradleProperty("mavenCentralUsername").isPresent
