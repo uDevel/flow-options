@@ -167,6 +167,17 @@ section(key = "custom", title = "Custom") {
 }
 ```
 
+For a custom expandable option, supply the tile and expanded content once. The detail appears below the tile in reflow and below the tile's row in drawer mode.
+
+```kotlin
+expandableOption(
+    key = "schedule",
+    tile = { Button(onClick = { toggle() }) { Text("Schedule") } },
+) {
+    TextButton(onClick = { collapse() }) { Text("Done") }
+}
+```
+
 ### Standalone Layout Primitive
 
 If you only need the wrapping + full-width row break behavior without the section DSL:
