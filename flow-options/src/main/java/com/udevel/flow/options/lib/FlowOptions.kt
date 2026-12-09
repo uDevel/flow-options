@@ -105,6 +105,10 @@ annotation class FlowOptionsDsl
 
 /**
  * DSL scope for declaring items inside a section of [FlowOptions].
+ *
+ * Use item keys with stable equality and hash codes. An item key must be unique across all
+ * sections of this [FlowOptions], since expansion state is shared across those sections.
+ * Use a saveable key such as a String to restore expansion after recreation.
  */
 @FlowOptionsDsl
 interface FlowOptionSectionScope {
@@ -283,6 +287,9 @@ private fun FlowOptionSectionScope.addExpandableOption(
 
 /**
  * DSL scope for declaring sections inside [FlowOptions].
+ *
+ * Use section keys with stable equality and hash codes. A section key must be unique among
+ * sibling sections. Section keys and item keys have separate namespaces.
  */
 @FlowOptionsDsl
 interface FlowOptionsScope {
@@ -332,6 +339,26 @@ private class FlowOptionSectionScopeImpl : FlowOptionSectionScope {
             drawerPanelContent = drawerContent,
         )
     }
+}
+
+internal fun buildFlowOptionSections(
+    content: FlowOptionsScope.() -> Unit,
+): List<FlowOptionSectionDefinition> {
+    val sections = FlowOptionsScopeImpl().apply(content).sections
+    val sectionKeys = HashSet<Any>(sections.size)
+    val itemSections = HashMap<Any, Any>()
+    for (section in sections) {
+        require(sectionKeys.add(section.key)) {
+            "Duplicate FlowOptions section key '${section.key}'."
+        }
+        for (item in section.items) {
+            val previousSection = itemSections.put(item.key, section.key)
+            require(previousSection == null) {
+                "Duplicate FlowOptions item key '${item.key}' in sections '$previousSection' and '${section.key}'."
+            }
+        }
+    }
+    return sections
 }
 
 private class FlowOptionsScopeImpl : FlowOptionsScope {
@@ -550,7 +577,7 @@ fun FlowOptions(
         }
     }
 
-    val sections = FlowOptionsScopeImpl().apply(content).sections
+    val sections = buildFlowOptionSections(content)
     val density = LocalDensity.current
     val bringIntoViewPaddingPx = with(density) { bringIntoViewPadding.toPx() }
 
