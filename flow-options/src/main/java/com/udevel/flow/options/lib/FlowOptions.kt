@@ -159,6 +159,32 @@ interface FlowOptionSectionScope {
     }
 
     /**
+     * Adds an expandable option with a custom [tile] and [expandedContent].
+     *
+     * In [FlowOptionsExpansionStyle.InOrderReflow] the expanded item spans a row, with
+     * [expandedContent] below [tile]. In [FlowOptionsExpansionStyle.RowPreservingDrawer] the
+     * [tile] stays in its original row and [expandedContent] appears in a drawer below that row.
+     * Wire the tile to [FlowOptionItemScope.toggle] to let users open and close the option.
+     */
+    fun expandableOption(
+        key: Any,
+        tile: @Composable FlowOptionItemScope.() -> Unit,
+        expandedContent: @Composable FlowOptionItemScope.() -> Unit,
+    ) {
+        addExpandableOption(
+            key = key,
+            reflowContent = {
+                Column {
+                    tile()
+                    if (isExpanded) expandedContent()
+                }
+            },
+            drawerTileContent = tile,
+            drawerPanelContent = { expandedContent() },
+        )
+    }
+
+    /**
      * Convenience Material 3 quick inline toggle option.
      */
     fun toggleOption(
@@ -221,53 +247,9 @@ private fun FlowOptionSectionScope.addExpandableOption(
     badge: (@Composable () -> Unit)?,
     expandedContent: @Composable FlowOptionItemScope.() -> Unit,
 ) {
-    if (this is FlowOptionSectionScopeImpl) {
-        items += FlowOptionItemDefinition(
-            key = key,
-            forceFullWidth = false,
-            reflowContent = {
-                FlowOptionCard(
-                    title = title,
-                    isExpanded = isExpanded,
-                    onToggle = ::toggle,
-                    valueSummary = valueSummary,
-                    subtitle = subtitle,
-                    icon = icon,
-                    compact = compact,
-                    enabled = enabled,
-                    accentColor = accentColor,
-                    badge = badge,
-                    expandedContent = { expandedContent() },
-                )
-            },
-            drawerTileContent = {
-                FlowOptionDrawerTriggerTile(
-                    title = title,
-                    isExpanded = isExpanded,
-                    onToggle = ::toggle,
-                    valueSummary = valueSummary,
-                    icon = icon,
-                    compact = compact,
-                    enabled = enabled,
-                    accentColor = accentColor,
-                    badge = badge,
-                )
-            },
-            drawerPanelContent = { anchorCenterXProvider ->
-                FlowOptionDrawerPanel(
-                    title = title,
-                    onCollapse = ::collapse,
-                    anchorCenterXProvider = anchorCenterXProvider,
-                    subtitle = subtitle,
-                    icon = icon,
-                    accentColor = accentColor,
-                    badge = badge,
-                    content = { expandedContent() },
-                )
-            },
-        )
-    } else {
-        item(key = key) {
+    addExpandableOption(
+        key = key,
+        reflowContent = {
             FlowOptionCard(
                 title = title,
                 isExpanded = isExpanded,
@@ -281,7 +263,51 @@ private fun FlowOptionSectionScope.addExpandableOption(
                 badge = badge,
                 expandedContent = { expandedContent() },
             )
-        }
+        },
+        drawerTileContent = {
+            FlowOptionDrawerTriggerTile(
+                title = title,
+                isExpanded = isExpanded,
+                onToggle = ::toggle,
+                valueSummary = valueSummary,
+                icon = icon,
+                compact = compact,
+                enabled = enabled,
+                accentColor = accentColor,
+                badge = badge,
+            )
+        },
+        drawerPanelContent = { anchorCenterXProvider ->
+            FlowOptionDrawerPanel(
+                title = title,
+                onCollapse = ::collapse,
+                anchorCenterXProvider = anchorCenterXProvider,
+                subtitle = subtitle,
+                icon = icon,
+                accentColor = accentColor,
+                badge = badge,
+                content = { expandedContent() },
+            )
+        },
+    )
+}
+
+private fun FlowOptionSectionScope.addExpandableOption(
+    key: Any,
+    reflowContent: @Composable FlowOptionItemScope.() -> Unit,
+    drawerTileContent: @Composable FlowOptionItemScope.() -> Unit,
+    drawerPanelContent: @Composable FlowOptionItemScope.(anchorCenterXProvider: () -> Float?) -> Unit,
+) {
+    if (this is FlowOptionSectionScopeImpl) {
+        items += FlowOptionItemDefinition(
+            key = key,
+            forceFullWidth = false,
+            reflowContent = reflowContent,
+            drawerTileContent = drawerTileContent,
+            drawerPanelContent = drawerPanelContent,
+        )
+    } else {
+        item(key = key, content = reflowContent)
     }
 }
 
