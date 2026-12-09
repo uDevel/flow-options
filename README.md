@@ -148,6 +148,17 @@ FlowOptions(
 }
 ```
 
+Use `FlowOptionsLayout` to share padding, spacing, and alignment across containers. The overload defaults to divider-style sections, so a custom divider only needs the slot.
+
+```kotlin
+FlowOptions(
+    layout = FlowOptionsLayout(sectionSpacing = 16.dp),
+    sectionDivider = { HorizontalDivider() },
+) {
+    // sections...
+}
+```
+
 ### Custom Items & Actions
 
 Inside any `section { ... }` block you can also use:
@@ -203,6 +214,7 @@ FlowOptionsFlowLayout(
 | `FlowOptionsExpansionMode` | `Single` (accordion) or `Multiple` (concurrent expansions). |
 | `FlowOptionsExpansionStyle` | `InOrderReflow` (Model A morphing card) or `RowPreservingDrawer` (Model C anchored tile + drawer panel). |
 | `FlowOptionsSectionStyle` | `None` (spacing only), `Divider` (animated hairline divider), or `Card` (rounded Material 3 section container). |
+| `FlowOptionsLayout` | Reusable padding, spacing, and alignment for `FlowOptions`. |
 | `FlowOptionsFlowLayout` | Custom Compose `Layout` that wraps compact items and places full-width items on their own row. |
 | `Modifier.flowOptionFullWidth` | Parent-data modifier marking a child inside `FlowOptionsFlowLayout` to span full width. |
 | `FlowOptionSectionHeader` | Default Material 3 section header with optional icon, subtitle, and trailing slot. |
