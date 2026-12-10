@@ -506,45 +506,48 @@ internal fun FlowOptionsDrawerLayout(
             tileConstraints
         }
 
-        val tileLines = ArrayList<FlowRowLine>(tileMeasurables.size)
-        var currentLine = FlowRowLine()
-        val tilePositions = if (drawerMeasurables.isNotEmpty()) {
-            LongArray(tileMeasurables.size)
-        } else {
-            null
-        }
+        val tileCount = tileMeasurables.size
+        val tiles = arrayOfNulls<Placeable>(tileCount)
+        // Each row occupies a contiguous range of tiles. Store its exclusive end and height.
+        val tileRows = LongArray(tileCount)
+        val tilePositions = if (drawerMeasurables.isNotEmpty()) LongArray(tileCount) else null
 
-        fun commitCurrentLine() {
-            if (currentLine.placeables.isNotEmpty()) {
-                tileLines.add(currentLine)
-                currentLine = FlowRowLine()
-            }
-        }
-
+        var completedRows = 0
+        var rowStart = 0
+        var rowWidth = 0
+        var rowHeight = 0
+        var maxRowWidth = 0
+        var previousTileFullWidth = false
         tileMeasurables.fastForEachIndexed { index, measurable ->
             val isFullWidth = measurable.parentData == FlowOptionRowPlacement.FullWidth
             val placeable = measurable.measure(if (isFullWidth) fullWidthConstraints else tileConstraints)
 
-            val rowHasTiles = currentLine.placeables.isNotEmpty()
-            val projectedWidth = currentLine.width + horizontalSpacingPx + placeable.width
-            if (rowHasTiles && (isFullWidth || hasBoundedWidth && projectedWidth > maxWidth)) {
-                commitCurrentLine()
+            val projectedWidth = rowWidth + horizontalSpacingPx + placeable.width
+            val wraps = hasBoundedWidth && projectedWidth > maxWidth
+            if (index > rowStart && (previousTileFullWidth || isFullWidth || wraps)) {
+                tileRows[completedRows++] = packInts(index, rowHeight)
+                maxRowWidth = maxOf(maxRowWidth, rowWidth)
+                rowStart = index
+                rowWidth = 0
+                rowHeight = 0
             }
 
-            tilePositions?.set(index, packInts(tileLines.size, currentLine.placeables.size))
-            currentLine.width += if (currentLine.placeables.isEmpty()) {
-                placeable.width
-            } else {
-                horizontalSpacingPx + placeable.width
-            }
-            currentLine.height = maxOf(currentLine.height, placeable.height)
-            currentLine.placeables.add(placeable)
-            if (isFullWidth) commitCurrentLine()
+            tilePositions?.set(index, packInts(completedRows, index - rowStart))
+            rowWidth += if (index == rowStart) placeable.width else horizontalSpacingPx + placeable.width
+            rowHeight = maxOf(rowHeight, placeable.height)
+            tiles[index] = placeable
+            previousTileFullWidth = isFullWidth
         }
-        commitCurrentLine()
+        val rowCount = if (rowStart < tileCount) {
+            tileRows[completedRows] = packInts(tileCount, rowHeight)
+            maxRowWidth = maxOf(maxRowWidth, rowWidth)
+            completedRows + 1
+        } else {
+            completedRows
+        }
 
         val drawersByRow = tilePositions?.let { positions ->
-            val rows = arrayOfNulls<MutableList<OrderedDrawer>>(tileLines.size)
+            val rows = arrayOfNulls<MutableList<OrderedDrawer>>(rowCount)
             // Panels use their tile's declaration index and arrive in that same order, including exits.
             drawerMeasurables.fastForEach { measurable ->
                 val data = measurable.parentData as? FlowDrawerPanelElement ?: return@fastForEach
@@ -560,11 +563,9 @@ internal fun FlowOptionsDrawerLayout(
         }
 
         var totalHeight = 0
-        var maxRowWidth = 0
-        tileLines.fastForEachIndexed { rowIndex, line ->
+        for (rowIndex in 0 until rowCount) {
             if (rowIndex > 0) totalHeight += verticalSpacingPx
-            totalHeight += line.height
-            maxRowWidth = maxOf(maxRowWidth, line.width)
+            totalHeight += unpackInt2(tileRows[rowIndex])
 
             val rowDrawers = drawersByRow?.get(rowIndex)
             if (rowDrawers != null) {
@@ -587,15 +588,21 @@ internal fun FlowOptionsDrawerLayout(
 
         layout(layoutWidth, layoutHeight) {
             var y = 0
-            tileLines.fastForEachIndexed { rowIndex, line ->
+            var firstTile = 0
+            for (rowIndex in 0 until rowCount) {
+                val row = tileRows[rowIndex]
+                val rowEnd = unpackInt1(row)
+                val height = unpackInt2(row)
                 if (rowIndex > 0) y += verticalSpacingPx
                 val rowDrawers = drawersByRow?.get(rowIndex)
                 var x = 0
                 var nextDrawerIndex = 0
-                line.placeables.fastForEachIndexed { tileIndex, placeable ->
-                    val tileTop = y + verticalAlignment.align(size = placeable.height, space = line.height)
+                for (index in firstTile until rowEnd) {
+                    val placeable = checkNotNull(tiles[index])
+                    val tileTop = y + verticalAlignment.align(size = placeable.height, space = height)
                     placeable.placeRelative(x = x, y = tileTop)
                     if (rowDrawers != null) {
+                        val tileIndex = index - firstTile
                         while (nextDrawerIndex < rowDrawers.size && rowDrawers[nextDrawerIndex].tileIndex == tileIndex) {
                             val drawer = rowDrawers[nextDrawerIndex++]
                             val centerFromStart = x + placeable.width / 2f
@@ -605,7 +612,8 @@ internal fun FlowOptionsDrawerLayout(
                     }
                     x += placeable.width + horizontalSpacingPx
                 }
-                y += line.height
+                firstTile = rowEnd
+                y += height
                 rowDrawers?.fastForEachIndexed { drawerIndex, drawer ->
                     y += if (drawerIndex == 0) drawerTopSpacingPx else verticalSpacingPx
                     val rightmostLeft = layoutWidth - drawer.placeable.width
