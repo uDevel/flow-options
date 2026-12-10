@@ -44,7 +44,7 @@ Make sure `mavenCentral()` is included in your `settings.gradle.kts`, then add t
 
 ```kotlin
 dependencies {
-    implementation("io.github.udevel:flow-options:0.1.3")
+    implementation("io.github.udevel:flow-options:0.1.5")
 }
 ```
 
@@ -52,7 +52,7 @@ Or with a Gradle Version Catalog (`gradle/libs.versions.toml`):
 
 ```toml
 [versions]
-flowOptions = "0.1.3"
+flowOptions = "0.1.5"
 
 [libraries]
 flow-options = { group = "io.github.udevel", name = "flow-options", version.ref = "flowOptions" }
@@ -65,8 +65,6 @@ dependencies {
 ```
 
 ## Usage
-
-The basic example works with the published dependency above. `FlowOptionExpandedWidth`, `FlowOptionsLayout`, and the `expandableOption(tile = ...)` overload are available when building from this repository.
 
 ### Basic Example
 
