@@ -123,6 +123,30 @@ class FlowOptionEditorTest {
     }
 
     @Test
+    fun shrinkingBeforePendingRevealPreservesManualScroll() = runComposeUiTest {
+        keyboard.insets = WindowInsets(bottom = 64.dp)
+        setContent { Editors() }
+        runOnIdle { focus.requestFocus() }
+        waitForIdle()
+        val away = runOnIdle {
+            scroll.dispatchRawDelta(with(density) { 140.dp.toPx() })
+            scroll.value
+        }
+        mainClock.autoAdvance = false
+        runOnIdle {
+            keyboard.insets = WindowInsets(bottom = 80.dp)
+            Snapshot.sendApplyNotifications()
+        }
+        mainClock.advanceTimeByFrame()
+        runOnIdle {
+            keyboard.insets = WindowInsets(bottom = 72.dp)
+            Snapshot.sendApplyNotifications()
+        }
+        mainClock.autoAdvance = true
+        runOnIdle { assertEquals(away, scroll.value) }
+    }
+
+    @Test
     fun sharedModifierRevealsOnlyTheFocusedEditor() = runComposeUiTest {
         keyboard.insets = WindowInsets(bottom = 80.dp)
         setContent { Editors(reuseModifier = true) }

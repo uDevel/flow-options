@@ -71,8 +71,9 @@ private class FlowOptionEditorNode(
         observeReads { bottom = imeInsets.getBottom(currentValueOf(LocalDensity)) }
         val previous = lastBottom
         lastBottom = bottom
-        if (bottom == 0) {
+        if (bottom < previous) {
             request?.cancel()
+            request = null
         } else if (bottom > previous) {
             request?.cancel()
             request = coroutineScope.launch {
