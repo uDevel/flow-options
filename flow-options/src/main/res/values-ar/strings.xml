@@ -1,0 +1,9 @@
+<resources>
+    <string name="flow_options_expanded">موسّع</string>
+    <string name="flow_options_collapsed">مطوي</string>
+    <string name="flow_options_expand">توسيع</string>
+    <string name="flow_options_collapse">طي</string>
+    <string name="flow_options_close">إغلاق %1$s</string>
+    <string name="flow_options_on">مفعّل</string>
+    <string name="flow_options_off">متوقف</string>
+</resources>

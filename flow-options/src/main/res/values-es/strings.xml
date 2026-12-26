@@ -1,0 +1,9 @@
+<resources>
+    <string name="flow_options_expanded">Expandido</string>
+    <string name="flow_options_collapsed">Contraído</string>
+    <string name="flow_options_expand">Expandir</string>
+    <string name="flow_options_collapse">Contraer</string>
+    <string name="flow_options_close">Cerrar %1$s</string>
+    <string name="flow_options_on">Activado</string>
+    <string name="flow_options_off">Desactivado</string>
+</resources>

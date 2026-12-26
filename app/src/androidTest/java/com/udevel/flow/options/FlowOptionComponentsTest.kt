@@ -43,7 +43,6 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
@@ -127,7 +126,7 @@ class FlowOptionComponentsTest {
         val expectedChevronPx = with(density) { 18.dp.toPx() }
         val cardBounds = onNodeWithTag("long_card", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
-        val chevronBounds = onNodeWithContentDescription("Expand Theme", useUnmergedTree = true)
+        val chevronBounds = onOptionChevron("Theme")
             .fetchSemanticsNode().boundsInRoot
         val shortCardBounds = onNodeWithTag("short_card", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
@@ -188,7 +187,7 @@ class FlowOptionComponentsTest {
         val expectedChevronPx = with(density) { 18.dp.toPx() }
         val tileBounds = onNodeWithTag("long_tile", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
-        val chevronBounds = onNodeWithContentDescription("Expand Theme", useUnmergedTree = true)
+        val chevronBounds = onOptionChevron("Theme")
             .fetchSemanticsNode().boundsInRoot
         val shortTileBounds = onNodeWithTag("short_tile", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
@@ -247,7 +246,7 @@ class FlowOptionComponentsTest {
             .fetchSemanticsNode().boundsInRoot
         val badgeBounds = onNodeWithTag("title_badge", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
-        val chevronBounds = onNodeWithContentDescription("Expand $longTitle", useUnmergedTree = true)
+        val chevronBounds = onOptionChevron(longTitle)
             .fetchSemanticsNode().boundsInRoot
 
         assertTrue(
@@ -308,7 +307,7 @@ class FlowOptionComponentsTest {
             .fetchSemanticsNode().boundsInRoot
         val badgeBounds = onNodeWithTag("drawer_title_badge", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
-        val chevronBounds = onNodeWithContentDescription("Expand $longTitle", useUnmergedTree = true)
+        val chevronBounds = onOptionChevron(longTitle)
             .fetchSemanticsNode().boundsInRoot
 
         assertTrue(
@@ -438,13 +437,13 @@ class FlowOptionComponentsTest {
 
         // FlowOptionCard exposes stateDescription and expand/collapse accessibility actions.
         onNodeWithText("Theme")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Collapsed"))
+            .assert(optionStateMatcher(expanded = false))
             .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.Expand))
             .performSemanticsAction(SemanticsActions.Expand)
         waitForIdle()
         assertTrue("Semantic Expand action should expand reflow card", reflowState.isExpanded("theme"))
         onNodeWithText("Theme")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expanded"))
+            .assert(optionStateMatcher(expanded = true))
             .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.Collapse))
             .performSemanticsAction(SemanticsActions.Collapse)
         waitForIdle()
@@ -453,14 +452,14 @@ class FlowOptionComponentsTest {
         // FlowOptionDrawerTriggerTile exposes stateDescription and expand/collapse actions,
         // and the opened FlowOptionDrawerPanel exposes its title as a heading.
         onNodeWithText("Chime")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Collapsed"))
+            .assert(optionStateMatcher(expanded = false))
             .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.Expand))
             .performSemanticsAction(SemanticsActions.Expand)
         waitForIdle()
         assertTrue("Semantic Expand action should expand drawer tile", drawerState.isExpanded("chime"))
         onNode(hasText("Chime") and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
             .assertExists()
-        onNode(hasText("Chime") and SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expanded"))
+        onNode(hasText("Chime") and optionStateMatcher(expanded = true))
             .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.Collapse))
             .performSemanticsAction(SemanticsActions.Collapse)
         waitForIdle()
@@ -513,7 +512,7 @@ class FlowOptionComponentsTest {
 
         val ltrCardBounds = onNodeWithTag("narrow_ltr_card", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
-        val ltrChevronBounds = onNodeWithContentDescription("Expand Theme", useUnmergedTree = true)
+        val ltrChevronBounds = onOptionChevron("Theme")
             .fetchSemanticsNode().boundsInRoot
         assertTrue(
             "LTR narrow chevron should keep full width (was ${ltrChevronBounds.width}px)",
@@ -527,7 +526,7 @@ class FlowOptionComponentsTest {
 
         val rtlCardBounds = onNodeWithTag("narrow_rtl_card", useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
-        val rtlChevronBounds = onNodeWithContentDescription("Expand Accent", useUnmergedTree = true)
+        val rtlChevronBounds = onOptionChevron("Accent")
             .fetchSemanticsNode().boundsInRoot
         assertTrue(
             "RTL narrow chevron should keep full width (was ${rtlChevronBounds.width}px)",
@@ -1698,13 +1697,11 @@ class FlowOptionComponentsTest {
 
         fun assertTrailingChevronMatchesTitle(
             title: String,
-            expanded: Boolean,
             label: String,
         ) {
             val titleBounds = onNodeWithText(title, useUnmergedTree = true)
                 .fetchSemanticsNode().unclippedBoundsInRoot()
-            val chevronDesc = if (expanded) "Collapse $title" else "Expand $title"
-            val chevronBounds = onNodeWithContentDescription(chevronDesc, useUnmergedTree = true)
+            val chevronBounds = onOptionChevron(title)
                 .fetchSemanticsNode().boundsInRoot
             assertTrue(
                 "$label trailing chevron centerY (${chevronBounds.center.y}) should match " +
@@ -1714,16 +1711,16 @@ class FlowOptionComponentsTest {
         }
 
         assertLeadingIconMatchesTitle("align_card_collapsed", "Card Title", accentRed, "Collapsed FlowOptionCard")
-        assertTrailingChevronMatchesTitle("Card Title", expanded = false, label = "Collapsed FlowOptionCard")
+        assertTrailingChevronMatchesTitle("Card Title", label = "Collapsed FlowOptionCard")
 
         assertLeadingIconMatchesTitle("align_card_badge", "Badge Card", accentRed, "Tall-badge FlowOptionCard")
-        assertTrailingChevronMatchesTitle("Badge Card", expanded = false, label = "Tall-badge FlowOptionCard")
+        assertTrailingChevronMatchesTitle("Badge Card", label = "Tall-badge FlowOptionCard")
 
         assertLeadingIconMatchesTitle("align_card_expanded", "Expanded Card", accentRed, "Expanded FlowOptionCard")
-        assertTrailingChevronMatchesTitle("Expanded Card", expanded = true, label = "Expanded FlowOptionCard")
+        assertTrailingChevronMatchesTitle("Expanded Card", label = "Expanded FlowOptionCard")
 
         assertLeadingIconMatchesTitle("align_drawer", "Drawer Tile", accentRed, "FlowOptionDrawerTriggerTile")
-        assertTrailingChevronMatchesTitle("Drawer Tile", expanded = false, label = "FlowOptionDrawerTriggerTile")
+        assertTrailingChevronMatchesTitle("Drawer Tile", label = "FlowOptionDrawerTriggerTile")
 
         assertLeadingIconMatchesTitle(
             "align_drawer_badge",
@@ -1733,7 +1730,6 @@ class FlowOptionComponentsTest {
         )
         assertTrailingChevronMatchesTitle(
             "Drawer Badge",
-            expanded = false,
             label = "Tall-badge FlowOptionDrawerTriggerTile",
         )
 
@@ -1808,7 +1804,7 @@ class FlowOptionComponentsTest {
             val cardBounds = cardNode.fetchSemanticsNode().unclippedBoundsInRoot()
             val cardTitleBounds = onNodeWithText("Scaled Card", useUnmergedTree = true)
                 .fetchSemanticsNode().unclippedBoundsInRoot()
-            val cardChevronBounds = onNodeWithContentDescription("Expand Scaled Card", useUnmergedTree = true)
+            val cardChevronBounds = onOptionChevron("Scaled Card")
                 .fetchSemanticsNode().boundsInRoot
             val cardLeadingCenterY = cardNode.findVerticalBandCenterY(
                 density = baseDensity,

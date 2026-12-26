@@ -1,0 +1,9 @@
+<resources>
+    <string name="flow_options_expanded">已展开</string>
+    <string name="flow_options_collapsed">已收起</string>
+    <string name="flow_options_expand">展开</string>
+    <string name="flow_options_collapse">收起</string>
+    <string name="flow_options_close">关闭%1$s</string>
+    <string name="flow_options_on">开启</string>
+    <string name="flow_options_off">关闭</string>
+</resources>

@@ -28,14 +28,12 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.v2.runComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -92,7 +90,7 @@ class FlowOptionExpandedWidthTest {
         fun checkCard(container: Int, expectedWidth: Int, inline: Boolean) {
             runOnIdle { width.intValue = container }
             waitForIdle()
-            val card = onNode(optionStateMatcher("Expanded"), useUnmergedTree = true)
+            val card = onNode(optionStateMatcher(expanded = true), useUnmergedTree = true)
                 .fetchSemanticsNode().boundsInRoot
             assertEquals(with(density.get()) { expectedWidth.dp.toPx() }, card.width, 1.5f)
             assertEquals(inline, abs(card.top - before.get().top) < 1f)
@@ -204,7 +202,7 @@ class FlowOptionExpandedWidthTest {
         waitForIdle()
 
         val density = checkNotNull(densityRef.get())
-        val cardBounds = onNode(optionStateMatcher("Expanded"), useUnmergedTree = true)
+        val cardBounds = onNode(optionStateMatcher(expanded = true), useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
         val capPx = with(density) { 150.dp.toPx() }
         assertTrue("The expanded card should wrap below its 150.dp cap: $cardBounds", cardBounds.width < (capPx - 1f))
@@ -217,7 +215,7 @@ class FlowOptionExpandedWidthTest {
         runOnIdle { containerWidthDp.intValue = 250 }
         waitForIdle()
 
-        val wrappedCardTop = onNode(optionStateMatcher("Expanded"), useUnmergedTree = true)
+        val wrappedCardTop = onNode(optionStateMatcher(expanded = true), useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot.top
         val wrappedBeforeTop = checkNotNull(beforeBounds.get()).top
         val wrappedAfterTop = checkNotNull(afterBounds.get()).top
@@ -227,7 +225,7 @@ class FlowOptionExpandedWidthTest {
         runOnIdle { containerWidthDp.intValue = 100 }
         waitForIdle()
 
-        val narrowCardWidth = onNode(optionStateMatcher("Expanded"), useUnmergedTree = true)
+        val narrowCardWidth = onNode(optionStateMatcher(expanded = true), useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot.width
         val narrowContainerPx = with(density) { 100.dp.toPx() }
         assertTrue("The card should clamp to a container narrower than its cap", narrowCardWidth <= (narrowContainerPx + 1f))
@@ -238,7 +236,7 @@ class FlowOptionExpandedWidthTest {
         }
         waitForIdle()
 
-        val collapsedCenter = onNode(optionStateMatcher("Collapsed"), useUnmergedTree = true)
+        val collapsedCenter = onNode(optionStateMatcher(expanded = false), useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot.center.y
         assertTrue("The collapsed row should return to center alignment", abs(beforeBounds.get()!!.center.y - collapsedCenter) < 1f)
         assertTrue("The following tile should return to the same row", abs(afterBounds.get()!!.center.y - collapsedCenter) < 1f)
@@ -280,11 +278,11 @@ class FlowOptionExpandedWidthTest {
 
         val density = checkNotNull(densityRef.get())
         val capPx = with(density) { cap.toPx() }
-        fun optionBounds(description: String): Rect =
-            onNode(optionStateMatcher(description), useUnmergedTree = true)
+        fun optionBounds(expanded: Boolean): Rect =
+            onNode(optionStateMatcher(expanded), useUnmergedTree = true)
                 .fetchSemanticsNode().boundsInRoot
 
-        val originalCollapsedBounds = optionBounds("Collapsed")
+        val originalCollapsedBounds = optionBounds(expanded = false)
         val collapsedWidth = originalCollapsedBounds.width
         assertTrue("The collapsed tile should be wider than the expanded cap", collapsedWidth > (capPx + 10f))
 
@@ -293,13 +291,13 @@ class FlowOptionExpandedWidthTest {
         val widthsDuringPausedOpening = buildList {
             repeat(12) {
                 mainClock.advanceTimeByFrame()
-                add(optionBounds("Expanded").width)
+                add(optionBounds(expanded = true).width)
             }
         }
         mainClock.autoAdvance = true
         waitForIdle()
 
-        val expandedWidth = optionBounds("Expanded").width
+        val expandedWidth = optionBounds(expanded = true).width
         assertTrue("The expanded option should respect its cap", expandedWidth <= (capPx + 1f))
         assertTrue(
             "Opening should interpolate from a collapsed width above the cap: $widthsDuringPausedOpening",
@@ -311,13 +309,13 @@ class FlowOptionExpandedWidthTest {
         val widthsDuringPausedCollapse = buildList {
             repeat(12) {
                 mainClock.advanceTimeByFrame()
-                add(optionBounds("Collapsed").width)
+                add(optionBounds(expanded = false).width)
             }
         }
         mainClock.autoAdvance = true
         waitForIdle()
 
-        val settledBounds = optionBounds("Collapsed")
+        val settledBounds = optionBounds(expanded = false)
         assertTrue(
             "The paused collapse should animate through widths above the expanded cap: $widthsDuringPausedCollapse",
             widthsDuringPausedCollapse.any { (it > (capPx + 1f)) && (it < (collapsedWidth - 1f)) },
@@ -380,7 +378,7 @@ class FlowOptionExpandedWidthTest {
             }
         }
 
-        val collapsedWidth = onNode(optionStateMatcher("Collapsed"), useUnmergedTree = true)
+        val collapsedWidth = onNode(optionStateMatcher(expanded = false), useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot.width
         fun bodyBounds(): Pair<Rect, Rect>? {
             val first = firstBounds.get() ?: return null
@@ -401,7 +399,7 @@ class FlowOptionExpandedWidthTest {
         mainClock.autoAdvance = true
         waitForIdle()
 
-        val expandedWidth = onNode(optionStateMatcher("Expanded"), useUnmergedTree = true)
+        val expandedWidth = onNode(optionStateMatcher(expanded = true), useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot.width
         val finalBounds = checkNotNull(bodyBounds())
         val finalFirst = finalBounds.first
@@ -495,7 +493,7 @@ class FlowOptionExpandedWidthTest {
             waitForIdle()
 
             val root = checkNotNull(rootBounds.get())
-            val anchor = onNode(optionStateMatcher("Expanded"), useUnmergedTree = true)
+            val anchor = onNode(optionStateMatcher(expanded = true), useUnmergedTree = true)
                 .fetchSemanticsNode().boundsInRoot
             val body = checkNotNull(bodyBounds.get())
             val panelWidth = body.width + (panelPaddingPx * 2f)
@@ -597,14 +595,14 @@ class FlowOptionExpandedWidthTest {
         waitForIdle()
 
         val density = checkNotNull(densityRef.get())
-        val expandedNodes = onAllNodes(optionStateMatcher("Expanded"), useUnmergedTree = true)
+        val expandedNodes = onAllNodes(optionStateMatcher(expanded = true), useUnmergedTree = true)
             .fetchSemanticsNodes()
         val inline = expandedNodes.first().boundsInRoot
         val containerWidthPx = with(density) { 240.dp.toPx() }
         assertTrue("Dp.Infinity should wrap the reflow card to content", inline.width < containerWidthPx - 1f)
 
         val drawerBodyLeft = checkNotNull(drawerBodyBounds.get()).left
-        val drawerCloseRight = onNodeWithContentDescription("Close Drawer")
+        val drawerCloseRight = onNodeWithContentDescription(drawerCloseLabel("Drawer"))
             .fetchSemanticsNode().boundsInRoot.right
         val paddingPx = with(density) { 14.dp.toPx() }
         val endPaddingPx = with(density) { 6.dp.toPx() }
@@ -779,7 +777,7 @@ class FlowOptionExpandedWidthTest {
         waitForIdle()
 
         val density = checkNotNull(densityRef.get())
-        val anchor = onNode(optionStateMatcher("Expanded"), useUnmergedTree = true)
+        val anchor = onNode(optionStateMatcher(expanded = true), useUnmergedTree = true)
             .fetchSemanticsNode().boundsInRoot
         val body = checkNotNull(bodyBounds.get())
         val root = checkNotNull(rootBounds.get())
@@ -792,9 +790,6 @@ class FlowOptionExpandedWidthTest {
         assertTrue("The unbounded FlowOptions layout should include its wider drawer panel", root.width >= expectedPanelWidth - 1f)
         assertTrue("The panel should be measured wider than the anchor tile", expectedPanelWidth > anchor.width)
     }
-
-    private fun optionStateMatcher(description: String): SemanticsMatcher =
-        SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, description)
 
     private fun LayoutCoordinates.rootRect(): Rect {
         val position = positionInRoot()

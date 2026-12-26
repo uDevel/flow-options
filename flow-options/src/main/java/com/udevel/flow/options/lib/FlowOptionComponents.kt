@@ -60,6 +60,7 @@ import androidx.compose.ui.layout.ApproachLayoutModifierNode
 import androidx.compose.ui.layout.ApproachMeasureScope
 import androidx.compose.ui.layout.HorizontalAlignmentLine
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LookaheadScope
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.layout.MeasureResult
@@ -70,10 +71,13 @@ import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -89,6 +93,28 @@ import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
 import kotlin.math.min
+
+@Composable
+private fun Modifier.expandableHeader(
+    expanded: Boolean,
+    enabled: Boolean,
+    onToggle: () -> Unit,
+): Modifier {
+    val state = stringResource(if (expanded) R.string.flow_options_expanded else R.string.flow_options_collapsed)
+    val action = stringResource(if (expanded) R.string.flow_options_collapse else R.string.flow_options_expand)
+    return this
+        .semantics {
+            stateDescription = state
+            if (enabled) {
+                val toggle = {
+                    onToggle()
+                    true
+                }
+                if (expanded) collapse(action = toggle) else expand(action = toggle)
+            }
+        }
+        .clickable(enabled = enabled, onClickLabel = action, role = Role.Button, onClick = onToggle)
+}
 
 private val CollapsedTileShape = RoundedCornerShape(14.dp)
 private val ExpandedCardShape = RoundedCornerShape(20.dp)
@@ -480,8 +506,6 @@ fun FlowOptionSectionHeader(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = colors.titleColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             if (!subtitle.isNullOrBlank()) {
                 Text(
@@ -647,28 +671,7 @@ fun FlowOptionCard(
                     shape = clipShape.value
                     clip = true
                 }
-                .semantics {
-                    stateDescription = if (isExpanded) "Expanded" else "Collapsed"
-                    if (enabled) {
-                        if (isExpanded) {
-                            collapse {
-                                onToggle()
-                                true
-                            }
-                        } else {
-                            expand {
-                                onToggle()
-                                true
-                            }
-                        }
-                    }
-                }
-                .clickable(
-                    enabled = enabled,
-                    onClickLabel = if (isExpanded) "Collapse" else "Expand",
-                    role = Role.Button,
-                    onClick = onToggle,
-                )
+                .expandableHeader(isExpanded, enabled, onToggle)
                 .padding(horizontal = horizontalPadding, vertical = verticalPadding),
             verticalAlignment = Alignment.Top,
             horizontalArrangement = CardHeaderArrangement,
@@ -733,8 +736,6 @@ fun FlowOptionCard(
                         } else {
                             colorScheme.onSurface.copy(alpha = 0.38f)
                         },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                     if (badge != null) {
                         CompositionLocalProvider(LocalContentColor provides colorScheme.onSurface, content = badge)
@@ -764,9 +765,10 @@ fun FlowOptionCard(
 
             Icon(
                 imageVector = FlowOptionIcons.ExpandMore,
-                contentDescription = if (isExpanded) "Collapse $title" else "Expand $title",
+                contentDescription = null,
                 tint = colorScheme.onSurfaceVariant,
                 modifier = Modifier
+                    .semantics { hideFromAccessibility() }
                     .alignBy(VerticalCenterAlignmentBlock)
                     .size(18.dp)
                     .graphicsLayer {
@@ -820,7 +822,8 @@ fun FlowOptionCard(
     ExpandablePanelLayout(
         modifier = panelModifier,
         wrapWidth = wrapWidth,
-        header = header,
+        // A standalone card also needs a stable lookahead root when its header expands.
+        header = { LookaheadScope { header() } },
         divider = { if (wrapWidth) FlowOptionPanelDivider() },
         body = body,
     )
@@ -906,28 +909,7 @@ fun FlowOptionDrawerTriggerTile(
                     }
                 }
             }
-            .semantics {
-                stateDescription = if (isExpanded) "Expanded" else "Collapsed"
-                if (enabled) {
-                    if (isExpanded) {
-                        collapse {
-                            onToggle()
-                            true
-                        }
-                    } else {
-                        expand {
-                            onToggle()
-                            true
-                        }
-                    }
-                }
-            }
-            .clickable(
-                enabled = enabled,
-                onClickLabel = if (isExpanded) "Collapse" else "Expand",
-                role = Role.Button,
-                onClick = onToggle,
-            )
+            .expandableHeader(isExpanded, enabled, onToggle)
             .padding(
                 horizontal = if (compact) 12.dp else 14.dp,
                 vertical = if (compact) 8.dp else 12.dp,
@@ -970,8 +952,6 @@ fun FlowOptionDrawerTriggerTile(
                     } else {
                         colorScheme.onSurface.copy(alpha = 0.38f)
                     },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 if (badge != null) {
                     CompositionLocalProvider(LocalContentColor provides colorScheme.onSurface, content = badge)
@@ -990,9 +970,10 @@ fun FlowOptionDrawerTriggerTile(
 
         Icon(
             imageVector = FlowOptionIcons.ExpandMore,
-            contentDescription = if (isExpanded) "Collapse $title" else "Expand $title",
+            contentDescription = null,
             tint = if (isExpanded) activeAccent else colorScheme.onSurfaceVariant,
             modifier = Modifier
+                .semantics { hideFromAccessibility() }
                 .alignBy(VerticalCenterAlignmentBlock)
                 .size(18.dp)
                 .graphicsLayer {
@@ -1181,8 +1162,6 @@ fun FlowOptionDrawerPanel(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Medium,
                     color = colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 if (!subtitle.isNullOrBlank()) {
                     Text(
@@ -1197,7 +1176,7 @@ fun FlowOptionDrawerPanel(
                 IconButton(onClick = onCollapse, modifier = buttonModifier.size(36.dp)) {
                     Icon(
                         imageVector = FlowOptionIcons.Close,
-                        contentDescription = "Close $title",
+                        contentDescription = stringResource(R.string.flow_options_close, title),
                         tint = colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp),
                     )
@@ -1352,18 +1331,8 @@ fun FlowOptionToggleTile(
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Medium,
                 color = contentColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
-            Text(
-                text = if (checked) "On" else "Off",
-                style = MaterialTheme.typography.bodySmall,
-                color = if (checked) {
-                    colorScheme.primary
-                } else {
-                    colorScheme.onSurfaceVariant
-                },
-            )
+            ToggleStateLabel(checked)
         }
 
         // Always reserve the 18.dp indicator slot so toggling checked state never steals width
@@ -1410,6 +1379,25 @@ fun FlowOptionToggleTile(
                         scaleY = scale
                     },
             )
+        }
+    }
+}
+
+@Composable
+private fun ToggleStateLabel(checked: Boolean) {
+    val style = MaterialTheme.typography.bodySmall
+    // The switch already exposes its state. Reserve both translations so toggling never reflows a row.
+    Layout(
+        modifier = Modifier.clearAndSetSemantics { },
+        content = {
+            Text(stringResource(R.string.flow_options_on), color = MaterialTheme.colorScheme.primary, style = style)
+            Text(stringResource(R.string.flow_options_off), color = MaterialTheme.colorScheme.onSurfaceVariant, style = style)
+        },
+    ) { measurables, constraints ->
+        val on = measurables[0].measure(constraints)
+        val off = measurables[1].measure(constraints)
+        layout(maxOf(on.width, off.width), maxOf(on.height, off.height)) {
+            (if (checked) on else off).placeRelative(0, 0)
         }
     }
 }
@@ -1489,8 +1477,6 @@ fun FlowOptionActionTile(
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Medium,
                     color = tint,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 if (!subtitle.isNullOrBlank()) {
                     Text(
