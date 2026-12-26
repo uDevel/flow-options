@@ -42,10 +42,11 @@ import kotlinx.coroutines.launch
 
 // ── Tile row placement ─────────────────────────────────────────────────────────────────────────────
 
-internal enum class FlowOptionRowPlacement {
-    Compact,
-    ExpandedInline,
-    FullWidth,
+internal sealed interface FlowOptionRowPlacement {
+    data object Compact : FlowOptionRowPlacement
+    data object ExpandedInline : FlowOptionRowPlacement
+    data object FullWidth : FlowOptionRowPlacement
+    data class Adaptive(val minWidth: Dp) : FlowOptionRowPlacement
 }
 
 private class FlowOptionRowPlacementNode(
@@ -319,8 +320,13 @@ fun FlowOptionsFlowLayout(
             val placeables = ArrayList<Placeable>(measurables.size)
             var maxBottom = 0
             measurables.fastForEachIndexed { index, measurable ->
-                val isFullWidth = measurable.parentData == FlowOptionRowPlacement.FullWidth
-                val placeable = measurable.measure(if (isFullWidth) fullWidthConstraints else itemConstraints)
+                val childConstraints = when (measurable.parentData) {
+                    FlowOptionRowPlacement.FullWidth -> fullWidthConstraints
+                    is FlowOptionRowPlacement.Adaptive if hasBoundedWidth ->
+                        itemConstraints.copy(maxWidth = (maxWidth - lookaheadPositions.x[index]).coerceAtLeast(0))
+                    else -> itemConstraints
+                }
+                val placeable = measurable.measure(childConstraints)
                 placeables.add(placeable)
                 val bottom = lookaheadPositions.y[index] + placeable.height
                 if (bottom > maxBottom) maxBottom = bottom
@@ -367,7 +373,18 @@ fun FlowOptionsFlowLayout(
                         )
                     )
                 } else {
-                    val placeable = measurable.measure(itemConstraints)
+                    var childConstraints = itemConstraints
+                    if (placement is FlowOptionRowPlacement.Adaptive &&
+                        hasBoundedWidth && currentLine.placeables.isNotEmpty()
+                    ) {
+                        val remaining = maxWidth - currentLine.width - horizontalSpacingPx
+                        if (remaining < placement.minWidth.roundToPx().coerceAtLeast(1)) {
+                            commitCurrentLine()
+                        } else {
+                            childConstraints = itemConstraints.copy(maxWidth = remaining)
+                        }
+                    }
+                    val placeable = measurable.measure(childConstraints)
                     val projectedWidth = if (currentLine.placeables.isEmpty()) {
                         placeable.width
                     } else {
@@ -385,7 +402,8 @@ fun FlowOptionsFlowLayout(
                     }
                     currentLine.height = maxOf(currentLine.height, placeable.height)
                     currentLine.hasInlineExpansion = currentLine.hasInlineExpansion ||
-                        placement == FlowOptionRowPlacement.ExpandedInline
+                        placement == FlowOptionRowPlacement.ExpandedInline ||
+                        placement is FlowOptionRowPlacement.Adaptive
                     currentLine.placeables.add(placeable)
                 }
             }

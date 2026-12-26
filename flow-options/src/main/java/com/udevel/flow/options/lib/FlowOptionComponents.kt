@@ -171,6 +171,7 @@ private fun Modifier.measureAtLookaheadSize(): Modifier =
 private fun Modifier.expandedWidth(width: FlowOptionExpandedWidth): Modifier = when (width) {
     FlowOptionExpandedWidth.FullWidth -> fillMaxWidth()
     is FlowOptionExpandedWidth.MaxWidth -> widthIn(max = width.maxWidth)
+    is FlowOptionExpandedWidth.Adaptive -> widthIn(min = width.minWidth, max = width.maxWidth)
 }
 
 @Composable
@@ -553,7 +554,7 @@ fun FlowOptionCard(
     expandedWidth: FlowOptionExpandedWidth,
     expandedContent: @Composable () -> Unit,
 ) {
-    val wrapWidth = expandedWidth is FlowOptionExpandedWidth.MaxWidth
+    val wrapWidth = expandedWidth != FlowOptionExpandedWidth.FullWidth
     val colorScheme = MaterialTheme.colorScheme
     val isInSectionCard = LocalFlowOptionsSectionStyle.current == FlowOptionsSectionStyle.Card
     val cornerRadiusState = animateDpAsState(
@@ -1057,7 +1058,7 @@ fun FlowOptionDrawerPanel(
     expandedWidth: FlowOptionExpandedWidth,
     content: @Composable () -> Unit,
 ) {
-    val wrapWidth = expandedWidth is FlowOptionExpandedWidth.MaxWidth
+    val wrapWidth = expandedWidth != FlowOptionExpandedWidth.FullWidth
     val colorScheme = MaterialTheme.colorScheme
     val isInSectionCard = LocalFlowOptionsSectionStyle.current == FlowOptionsSectionStyle.Card
     val activeAccent = accentColor ?: colorScheme.primary

@@ -8,7 +8,7 @@ A Jetpack Compose Material 3 library for building sectioned settings screens. Co
 
 These screenshots are from the sample app in this repository.
 
-| Collapsed tiles with dividers | Capped Accent card in Reflow |
+| Collapsed tiles with dividers | Accent card in Reflow |
 | :---: | :---: |
 | <img src="docs/images/collapsed.png" alt="Collapsed preference tiles separated by horizontal dividers" width="260" /> | <img src="docs/images/expanded_single.png" alt="Single mode with the capped Accent card expanded beside the Theme tile" width="260" /> |
 
@@ -130,6 +130,29 @@ The Material `expandableOption` overload, `FlowOptionCard`, and `FlowOptionDrawe
 
 In `InOrderReflow`, a capped card shares its row with siblings when they fit. The expanded card and its row neighbors align at the top. In `RowPreservingDrawer`, a capped panel centers under its trigger as far as the container edges allow. The caret points toward the trigger within the panel's straight top edge and is omitted when there is no room for it.
 
+### Adaptive width and inline editing (unreleased)
+
+Use `FlowOptionExpandedWidth.Adaptive(minWidth = 180.dp, maxWidth = 260.dp)` for content that can reflow, such as the sample's Accent swatches. In Reflow, a card with 220 dp left after spacing can use up to 220 dp. With only 170 dp left, it starts a new row. The container always wins if it is narrower than the minimum. Drawers and standalone panels use the same bounds against their full available width. The minimum must be positive and finite. The optional maximum defaults to `Dp.Infinity`.
+
+For a short editor, use `Modifier.flowOptionEditor()` on the group containing the field and actions. It brings the focused group into view when the keyboard opens, grows, or is already visible as focus enters. Shrinking or dismissing the keyboard doesn't trigger a new scroll. Each editor tracks focus independently, even when editors share a modifier.
+
+The scrolling viewport must account for the keyboard. In the sample, the activity uses `adjustResize` and the parent applies `imePadding()` after consuming the Scaffold padding. If the parent uses custom keyboard insets, pass the same `WindowInsets` to `Modifier.flowOptionEditor(imeInsets)`.
+
+```kotlin
+// Inside a section, with draft and savedName hoisted above FlowOptions.
+expandableOption(key = "name", title = "Name", valueSummary = savedName) {
+    Column(Modifier.flowOptionEditor()) {
+        OutlinedTextField(value = draft, onValueChange = { draft = it })
+        Button(onClick = {
+            savedName = draft
+            collapse()
+        }) { Text("Save") }
+    }
+}
+```
+
+Keep the group small enough to fit above the keyboard. In a long form, group only the field and its related actions. Hoisting the draft keeps it intact when switching between Reflow and Drawer.
+
 ### Section Separation Styles
 
 Switch between whitespace, animated hairline dividers, or Material 3 section cards via `sectionStyle` — or customize the divider/card composable directly:
@@ -212,7 +235,8 @@ FlowOptionsFlowLayout(
 | `FlowOptionsState` / `rememberFlowOptionsState` | Manages `expandedKeys`, `expansionMode`, `isExpanded`, `toggle`, `expand`, `collapse`, and `collapseAll`. |
 | `FlowOptionsExpansionMode` | `Single` (accordion) or `Multiple` (concurrent expansions). |
 | `FlowOptionsExpansionStyle` | `InOrderReflow` (Model A morphing card) or `RowPreservingDrawer` (Model C anchored tile + drawer panel). |
-| `FlowOptionExpandedWidth` | `FullWidth` (default) or `MaxWidth` (wraps up to a cap). |
+| `FlowOptionExpandedWidth` | `FullWidth` (default), `MaxWidth` (wraps up to a cap), or `Adaptive` (uses remaining space when the minimum fits, unreleased). |
+| `Modifier.flowOptionEditor` | Requests visibility for a focused editor and its actions above the keyboard (unreleased). |
 | `FlowOptionsSectionStyle` | `None` (spacing only), `Divider` (animated hairline divider), or `Card` (rounded Material 3 section container). |
 | `FlowOptionsLayout` | Reusable padding, spacing, and alignment for `FlowOptions`. |
 | `FlowOptionsFlowLayout` | Custom Compose `Layout` that wraps compact items and places full-width items on their own row. |

@@ -909,6 +909,8 @@ private fun FlowOptionReflowItem(
         item.forceFullWidth -> FlowOptionRowPlacement.FullWidth
         !isExpanded -> FlowOptionRowPlacement.Compact
         item.expandedWidth == FlowOptionExpandedWidth.FullWidth -> FlowOptionRowPlacement.FullWidth
+        item.expandedWidth is FlowOptionExpandedWidth.Adaptive ->
+            FlowOptionRowPlacement.Adaptive(item.expandedWidth.minWidth)
         else -> FlowOptionRowPlacement.ExpandedInline
     }
     val bringIntoViewHandle = rememberBringIntoViewOnExpand(

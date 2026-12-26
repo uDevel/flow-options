@@ -56,6 +56,90 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class FlowOptionExpandedWidthTest {
     @Test
+    fun adaptiveReflowUsesRemainingSpaceUntilTheMinimumNoLongerFits() = runComposeUiTest {
+        val state = FlowOptionsState()
+        val width = mutableIntStateOf(280)
+        val before = AtomicReference<Rect>()
+        val density = AtomicReference<Density>()
+        setContent {
+            density.set(LocalDensity.current)
+            MaterialTheme {
+                FlowOptions(
+                    modifier = Modifier.width(width.intValue.dp),
+                    state = state,
+                    contentPadding = PaddingValues(0.dp),
+                    itemHorizontalSpacing = 8.dp,
+                    scrollable = false,
+                ) {
+                    section(key = "section") {
+                        item(key = "before") {
+                            Box(Modifier.width(80.dp).height(56.dp).onGloballyPositioned {
+                                before.set(it.rootRect())
+                            })
+                        }
+                        expandableOption(
+                            key = "choice",
+                            title = "Choice",
+                            expandedWidth = FlowOptionExpandedWidth.Adaptive(160.dp, 224.dp),
+                        ) {
+                            Box(Modifier.width(300.dp).height(48.dp))
+                        }
+                    }
+                }
+            }
+        }
+
+        fun checkCard(container: Int, expectedWidth: Int, inline: Boolean) {
+            runOnIdle { width.intValue = container }
+            waitForIdle()
+            val card = onNode(optionStateMatcher("Expanded"), useUnmergedTree = true)
+                .fetchSemanticsNode().boundsInRoot
+            assertEquals(with(density.get()) { expectedWidth.dp.toPx() }, card.width, 1.5f)
+            assertEquals(inline, abs(card.top - before.get().top) < 1f)
+        }
+        runOnIdle { state.expand("choice") }
+        checkCard(280, 192, inline = true)
+        checkCard(248, 160, inline = true)
+        checkCard(247, 224, inline = false)
+        checkCard(140, 140, inline = false)
+        checkCard(280, 192, inline = true)
+    }
+
+    @Test
+    fun adaptiveDrawerRespectsBothBoundsAndNarrowParents() = runComposeUiTest {
+        val container = mutableIntStateOf(300)
+        val contentWidth = mutableIntStateOf(48)
+        val panel = AtomicReference<Rect>()
+        val density = AtomicReference<Density>()
+        setContent {
+            density.set(LocalDensity.current)
+            MaterialTheme {
+                Box(Modifier.width(container.intValue.dp)) {
+                    FlowOptionDrawerPanel(
+                        title = "Panel",
+                        onCollapse = {},
+                        anchorCenterXProvider = { 50f },
+                        modifier = Modifier.onGloballyPositioned { panel.set(it.rootRect()) },
+                        expandedWidth = FlowOptionExpandedWidth.Adaptive(180.dp, 240.dp),
+                    ) {
+                        Box(Modifier.width(contentWidth.intValue.dp).height(48.dp))
+                    }
+                }
+            }
+        }
+
+        fun assertPanelWidth(expected: Dp) {
+            waitForIdle()
+            assertEquals(with(density.get()) { expected.toPx() }, panel.get().width, 1f)
+        }
+        assertPanelWidth(180.dp)
+        runOnIdle { contentWidth.intValue = 280 }
+        assertPanelWidth(240.dp)
+        runOnIdle { container.intValue = 140 }
+        assertPanelWidth(140.dp)
+    }
+
+    @Test
     fun cappedReflowOptionWrapsInlineAndClampsToTheContainer() = runComposeUiTest {
         val state = FlowOptionsState()
         val containerWidthDp = mutableIntStateOf(360)
