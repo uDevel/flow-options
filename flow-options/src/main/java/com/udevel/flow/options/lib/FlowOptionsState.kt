@@ -64,6 +64,23 @@ sealed interface FlowOptionExpandedWidth {
             }
         }
     }
+
+    /**
+     * Wraps content between [minWidth] and [maxWidth], limited by the container.
+     * Reflow uses the remaining row space if it can fit [minWidth], otherwise starts a new row.
+     * Drawers and standalone panels use the same bounds against the whole container.
+     */
+    @Immutable
+    data class Adaptive(val minWidth: Dp, val maxWidth: Dp = Dp.Infinity) : FlowOptionExpandedWidth {
+        init {
+            require(minWidth.isSpecified && minWidth > 0.dp && minWidth < Dp.Infinity) {
+                "minWidth must be positive and finite"
+            }
+            require(maxWidth.isSpecified && maxWidth >= minWidth) {
+                "maxWidth must be at least minWidth"
+            }
+        }
+    }
 }
 
 /**

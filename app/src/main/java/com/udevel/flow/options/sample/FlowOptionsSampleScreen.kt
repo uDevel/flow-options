@@ -14,9 +14,11 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -100,6 +102,7 @@ import com.udevel.flow.options.lib.FlowOptionsExpansionMode
 import com.udevel.flow.options.lib.FlowOptionsExpansionStyle
 import com.udevel.flow.options.lib.FlowOptionsLayout
 import com.udevel.flow.options.lib.FlowOptionsSectionStyle
+import com.udevel.flow.options.lib.flowOptionEditor
 import com.udevel.flow.options.lib.rememberFlowOptionsState
 import com.udevel.flow.options.ui.theme.AccentPreset
 import com.udevel.flow.options.ui.theme.AppThemeMode
@@ -205,7 +208,8 @@ fun FlowOptionsSampleScreen(
     var vibrationEnabled by remember { mutableStateOf(true) }
 
     // Account & Sync state
-    var displayName by remember { mutableStateOf("Alex Rivera") }
+    var displayName by rememberSaveable { mutableStateOf("Alex Rivera") }
+    var nameDraft by rememberSaveable { mutableStateOf(displayName) }
     var syncInterval by remember { mutableStateOf(SyncInterval.Every15Min) }
     var wifiOnly by remember { mutableStateOf(true) }
     var cacheLimitMb by remember { mutableFloatStateOf(250f) }
@@ -235,6 +239,7 @@ fun FlowOptionsSampleScreen(
         notificationSound = NotificationSound.Chime
         vibrationEnabled = true
         displayName = "Alex Rivera"
+        nameDraft = displayName
         syncInterval = SyncInterval.Every15Min
         wifiOnly = true
         cacheLimitMb = 250f
@@ -268,7 +273,7 @@ fun FlowOptionsSampleScreen(
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = "Tap any tile to expand full width",
+                            text = "Tap a chevron to see more options",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -334,7 +339,9 @@ fun FlowOptionsSampleScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding)
+                .imePadding(),
         ) {
             if (demoOptionsExpanded) {
                 Column(
@@ -488,7 +495,7 @@ fun FlowOptionsSampleScreen(
                         subtitle = "Pick a primary highlight color",
                         icon = Icons.Rounded.ColorLens,
                         compact = compactTiles,
-                        expandedWidth = FlowOptionExpandedWidth.MaxWidth(260.dp),
+                        expandedWidth = FlowOptionExpandedWidth.Adaptive(minWidth = 180.dp, maxWidth = 260.dp),
                         badge = {
                             Box(
                                 modifier = Modifier
@@ -758,11 +765,13 @@ fun FlowOptionsSampleScreen(
                         icon = Icons.Rounded.Person,
                         compact = compactTiles,
                     ) {
-                        var draft by remember(displayName) { mutableStateOf(displayName) }
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(
+                            modifier = Modifier.flowOptionEditor(),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
                             OutlinedTextField(
-                                value = draft,
-                                onValueChange = { draft = it },
+                                value = nameDraft,
+                                onValueChange = { nameDraft = it },
                                 label = { Text("Display name") },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
@@ -772,14 +781,18 @@ fun FlowOptionsSampleScreen(
                                 horizontalArrangement = Arrangement.End,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                TextButton(onClick = { collapse() }) {
+                                TextButton(onClick = {
+                                    nameDraft = displayName
+                                    collapse()
+                                }) {
                                     Text("Cancel")
                                 }
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Button(
-                                    enabled = draft.isNotBlank(),
+                                    enabled = nameDraft.isNotBlank(),
                                     onClick = {
-                                        displayName = draft.trim()
+                                        displayName = nameDraft.trim()
+                                        nameDraft = displayName
                                         collapse()
                                     },
                                 ) {
