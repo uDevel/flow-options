@@ -323,7 +323,7 @@ fun FlowOptionsFlowLayout(
                 val childConstraints = when (measurable.parentData) {
                     FlowOptionRowPlacement.FullWidth -> fullWidthConstraints
                     is FlowOptionRowPlacement.Adaptive if hasBoundedWidth ->
-                        itemConstraints.copy(maxWidth = maxWidth - lookaheadPositions.x[index])
+                        itemConstraints.copy(maxWidth = (maxWidth - lookaheadPositions.x[index]).coerceAtLeast(0))
                     else -> itemConstraints
                 }
                 val placeable = measurable.measure(childConstraints)

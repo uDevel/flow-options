@@ -134,7 +134,9 @@ In `InOrderReflow`, a capped card shares its row with siblings when they fit. Th
 
 Use `FlowOptionExpandedWidth.Adaptive(minWidth = 180.dp, maxWidth = 260.dp)` for content that can reflow, such as the sample's Accent swatches. In Reflow, a card with 220 dp left after spacing can use up to 220 dp. With only 170 dp left, it starts a new row. The container always wins if it is narrower than the minimum. Drawers and standalone panels use the same bounds against their full available width. The minimum must be positive and finite. The optional maximum defaults to `Dp.Infinity`.
 
-For a short editor, use `Modifier.flowOptionEditor()` on the group containing the field and actions. It requests space for the whole group when the keyboard opens or focus enters with the keyboard visible. The scrolling viewport must account for the keyboard. In the sample, the activity uses `adjustResize` and the parent applies `imePadding()` after consuming the Scaffold padding.
+For a short editor, use `Modifier.flowOptionEditor()` on the group containing the field and actions. It brings the focused group into view when the keyboard opens, grows, or is already visible as focus enters. Shrinking or dismissing the keyboard doesn't trigger a new scroll. Each editor tracks focus independently, even when editors share a modifier.
+
+The scrolling viewport must account for the keyboard. In the sample, the activity uses `adjustResize` and the parent applies `imePadding()` after consuming the Scaffold padding. If the parent uses custom keyboard insets, pass the same `WindowInsets` to `Modifier.flowOptionEditor(imeInsets)`.
 
 ```kotlin
 // Inside a section, with draft and savedName hoisted above FlowOptions.

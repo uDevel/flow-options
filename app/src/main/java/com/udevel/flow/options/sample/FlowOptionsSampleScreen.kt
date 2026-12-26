@@ -273,7 +273,7 @@ fun FlowOptionsSampleScreen(
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = "Tap a chevron to see more options",
+                            text = "Tap a tile with an arrow to expand it",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
