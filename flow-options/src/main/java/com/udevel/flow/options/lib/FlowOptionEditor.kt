@@ -76,6 +76,9 @@ private class FlowOptionEditorNode(
         } else if (bottom > previous) {
             request?.cancel()
             request = coroutineScope.launch {
+                // An inset jump can arrive before traversal. Leave a layout pass between frame
+                // callbacks so bringIntoView sees the resized scroll viewport.
+                withFrameNanos { }
                 withFrameNanos { }
                 bringIntoView()
             }
