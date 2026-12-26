@@ -4,7 +4,6 @@ import android.content.res.Configuration
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,11 +17,15 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -64,9 +67,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -181,8 +181,14 @@ fun FlowOptionsSampleScreen(
     var expansionStyle by rememberSaveable { mutableStateOf(initialExpansionStyle) }
     var sectionStyle by rememberSaveable { mutableStateOf(initialSectionStyle) }
     var demoOptionsExpandedPreference by rememberSaveable { mutableStateOf<Boolean?>(null) }
-    val demoOptionsExpanded = demoOptionsExpandedPreference
-        ?: (LocalConfiguration.current.orientation != Configuration.ORIENTATION_LANDSCAPE)
+    val configuration = LocalConfiguration.current
+    val useDemoSheet = configuration.screenWidthDp < 360 * configuration.fontScale.coerceAtLeast(1f)
+    var showDemoSheet by rememberSaveable { mutableStateOf(false) }
+    val demoOptionsExpanded = if (useDemoSheet) {
+        showDemoSheet
+    } else {
+        demoOptionsExpandedPreference ?: (configuration.orientation != Configuration.ORIENTATION_LANDSCAPE)
+    }
     val flowOptionsState = rememberFlowOptionsState(
         initialExpandedKeys = initialExpandedKeys,
         expansionMode = expansionMode,
@@ -272,16 +278,21 @@ fun FlowOptionsSampleScreen(
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.SemiBold,
                         )
-                        Text(
-                            text = "Tap a tile with an arrow to expand it",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        if (!useDemoSheet) {
+                            Text(
+                                text = "Tap a tile with an arrow to expand it",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 },
                 actions = {
                     IconButton(
-                        onClick = { demoOptionsExpandedPreference = !demoOptionsExpanded },
+                        onClick = {
+                            if (useDemoSheet) showDemoSheet = true
+                            else demoOptionsExpandedPreference = !demoOptionsExpanded
+                        },
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Tune,
@@ -344,101 +355,16 @@ fun FlowOptionsSampleScreen(
                 .imePadding(),
         ) {
             if (demoOptionsExpanded) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = "Layout style",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        SingleChoiceSegmentedButtonRow {
-                            val styles = FlowOptionsExpansionStyle.entries
-                            styles.forEachIndexed { index, style ->
-                                val label = when (style) {
-                                    FlowOptionsExpansionStyle.InOrderReflow -> "Reflow (A)"
-                                    FlowOptionsExpansionStyle.RowPreservingDrawer -> "Drawer (C)"
-                                }
-                                SegmentedButton(
-                                    selected = expansionStyle == style,
-                                    onClick = { expansionStyle = style },
-                                    shape = SegmentedButtonDefaults.itemShape(
-                                        index = index,
-                                        count = styles.size,
-                                    ),
-                                ) {
-                                    Text(label)
-                                }
-                            }
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = "Expansion mode",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        SingleChoiceSegmentedButtonRow {
-                            FlowOptionsExpansionMode.entries.forEachIndexed { index, mode ->
-                                SegmentedButton(
-                                    selected = expansionMode == mode,
-                                    onClick = { expansionMode = mode },
-                                    shape = SegmentedButtonDefaults.itemShape(
-                                        index = index,
-                                        count = FlowOptionsExpansionMode.entries.size,
-                                    ),
-                                ) {
-                                    Text(mode.name)
-                                }
-                            }
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = "Sections",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        SingleChoiceSegmentedButtonRow {
-                            val sectionStyles = FlowOptionsSectionStyle.entries
-                            sectionStyles.forEachIndexed { index, style ->
-                                SegmentedButton(
-                                    selected = sectionStyle == style,
-                                    onClick = { sectionStyle = style },
-                                    icon = {},
-                                    shape = SegmentedButtonDefaults.itemShape(
-                                        index = index,
-                                        count = sectionStyles.size,
-                                    ),
-                                ) {
-                                    Text(
-                                        text = style.name,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+                DemoOptions(
+                    inSheet = useDemoSheet,
+                    onDismiss = { showDemoSheet = false },
+                    expansionStyle = expansionStyle,
+                    onStyleChange = { expansionStyle = it },
+                    expansionMode = expansionMode,
+                    onModeChange = { expansionMode = it },
+                    sectionStyle = sectionStyle,
+                    onSectionChange = { sectionStyle = it },
+                )
             }
 
             FlowOptions(
@@ -476,7 +402,7 @@ fun FlowOptionsSampleScreen(
                         icon = Icons.Rounded.DarkMode,
                         compact = compactTiles,
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             AppThemeMode.entries.forEach { mode ->
                                 RadioOptionRow(
                                     title = mode.label,
@@ -506,6 +432,7 @@ fun FlowOptionsSampleScreen(
                         },
                     ) {
                         FlowRow(
+                            modifier = Modifier.selectableGroup(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
@@ -515,7 +442,7 @@ fun FlowOptionsSampleScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(12.dp))
-                                        .clickable { onAccentPresetChange(preset) }
+                                        .selectable(isSelected, role = Role.RadioButton) { onAccentPresetChange(preset) }
                                         .padding(6.dp),
                                 ) {
                                     Box(
@@ -539,7 +466,7 @@ fun FlowOptionsSampleScreen(
                                         if (isSelected) {
                                             Icon(
                                                 imageVector = Icons.Rounded.Check,
-                                                contentDescription = "Selected",
+                                                contentDescription = null,
                                                 tint = Color.White,
                                                 modifier = Modifier.size(20.dp),
                                             )
@@ -629,18 +556,22 @@ fun FlowOptionsSampleScreen(
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .toggleable(quietHoursEnabled, role = Role.Switch) { quietHoursEnabled = it }
+                                    .heightIn(min = 48.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
                                     text = "Enable schedule",
+                                    modifier = Modifier.weight(1f),
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Medium,
                                 )
                                 Switch(
                                     checked = quietHoursEnabled,
-                                    onCheckedChange = { quietHoursEnabled = it },
+                                    onCheckedChange = null,
                                 )
                             }
 
@@ -694,14 +625,15 @@ fun FlowOptionsSampleScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(10.dp))
-                                        .clickable(role = Role.Checkbox) {
-                                            enabledChannels = if (isChecked) {
-                                                enabledChannels - channel
-                                            } else {
+                                        .toggleable(isChecked, role = Role.Checkbox) { checked ->
+                                            enabledChannels = if (checked) {
                                                 enabledChannels + channel
+                                            } else {
+                                                enabledChannels - channel
                                             }
                                         }
-                                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                                        .heightIn(min = 48.dp)
+                                        .padding(4.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Checkbox(
@@ -1007,7 +939,7 @@ fun FlowOptionsSampleScreen(
                         icon = Icons.Rounded.BugReport,
                         compact = compactTiles,
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             LogLevel.entries.forEach { level ->
                                 RadioOptionRow(
                                     title = level.label,
@@ -1092,7 +1024,8 @@ private fun RadioOptionRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .clickable(role = Role.RadioButton, onClick = onClick)
+            .selectable(selected, role = Role.RadioButton, onClick = onClick)
+            .heightIn(min = 48.dp)
             .padding(horizontal = 6.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

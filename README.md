@@ -34,7 +34,7 @@ These screenshots are from the sample app in this repository.
 ## Project Structure
 
 - `:flow-options` — Android Library (`com.udevel.flow.options.lib`, `minSdk = 24`)
-- `:app` — Sample app demonstrating Reflow (A) vs. Drawer (C) styles, Single vs. Multiple modes, None / Divider / Card section styles, nested flow options, themes, accent swatches, sliders, schedules, multi-select channels, text editing, and inline destructive confirmation.
+- `:app` — Sample app demonstrating Reflow and Drawer styles, Single and Multiple modes, None / Divider / Card section styles, nested flow options, themes, accent swatches, sliders, schedules, multi-select channels, text editing, and inline destructive confirmation.
 
 ## Installation
 
@@ -153,6 +153,14 @@ expandableOption(key = "name", title = "Name", valueSummary = savedName) {
 
 Keep the group small enough to fit above the keyboard. In a long form, group only the field and its related actions. Hoisting the draft keeps it intact when switching between Reflow and Drawer.
 
+### Localization and accessibility (unreleased)
+
+Flow Options supplies English, Arabic, French, German, Japanese, Portuguese, Spanish, Simplified Chinese and Traditional Chinese resources for its built-in labels. Android selects the translation using the app locale, with English as the fallback. Your app supplies the option titles, subtitles, summaries, custom controls and their translations. The sample uses English for its own example settings.
+
+Section, tile and drawer titles wrap as text grows. Keep summaries short because compact value summaries still use a single line. The tile header exposes its expansion state and action to accessibility services. The arrow is decorative. Toggles expose switch semantics, and the drawer close button includes the option title.
+
+To customize a translation, define the matching resource in your app's locale-specific `strings.xml`. The names are `flow_options_expanded`, `flow_options_collapsed`, `flow_options_expand`, `flow_options_collapse`, `flow_options_close`, `flow_options_on` and `flow_options_off`. Keep the title placeholder in the close label, for example `<string name="flow_options_close">Close %1$s</string>`.
+
 ### Section Separation Styles
 
 Switch between whitespace, animated hairline dividers, or Material 3 section cards via `sectionStyle` — or customize the divider/card composable directly:
@@ -263,7 +271,7 @@ FlowOptionsFlowLayout(
 ./gradlew :app:connectedDebugAndroidTest
 ```
 
-Open the **Flow Options** sample after installing. Use the sliders icon to show the demo controls, then tap **Accent** in **Reflow (A)** and **Drawer (C)** to compare how the same content opens. For the dark screenshot, choose **Reflow (A)**, **Multiple**, and **Card**, switch to dark theme from the top bar, and open **Accent** and **Text scale**.
+Open the **Flow Options** sample after installing. Use the sliders icon to show the demo controls. On narrow screens or with large text, the controls open in a scrollable sheet. Tap **Accent** in **Reflow** and **Drawer** to compare how the same content opens. For the dark screenshot, choose **Reflow**, **Multiple**, and **Card**, switch to dark theme from the top bar, and open **Accent** and **Text scale**.
 
 ## License
 

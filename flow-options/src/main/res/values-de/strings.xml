@@ -1,0 +1,9 @@
+<resources>
+    <string name="flow_options_expanded">Ausgeklappt</string>
+    <string name="flow_options_collapsed">Eingeklappt</string>
+    <string name="flow_options_expand">Ausklappen</string>
+    <string name="flow_options_collapse">Einklappen</string>
+    <string name="flow_options_close">%1$s schließen</string>
+    <string name="flow_options_on">Ein</string>
+    <string name="flow_options_off">Aus</string>
+</resources>

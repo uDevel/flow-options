@@ -40,7 +40,6 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -603,7 +602,7 @@ class FlowOptionsReflowTest {
                 val bounds = card.fetchSemanticsNode().boundsInRoot
                 collapseLefts.add(bounds.left)
                 collapseWidths.add(bounds.width)
-                val chevron = onNodeWithContentDescription("Expand Accent", useUnmergedTree = true)
+                val chevron = onOptionChevron("Accent")
                     .fetchSemanticsNode().boundsInRoot
                 val chevronCenterFromEnd = bounds.right - chevron.center.x
                 maxChevronEndGapDrift = maxOf(
@@ -1311,7 +1310,7 @@ class FlowOptionsReflowTest {
                 .fetchSemanticsNode().unclippedBoundsInRoot()
             val collapsedTitle = onNodeWithText("Proxy", useUnmergedTree = true)
                 .fetchSemanticsNode().unclippedBoundsInRoot()
-            val collapsedChevron = onNodeWithContentDescription("Expand Proxy", useUnmergedTree = true)
+            val collapsedChevron = onOptionChevron("Proxy")
                 .fetchSemanticsNode().boundsInRoot
             val baselineTitleLeftOffset = collapsedTitle.left - collapsedCard.left
             val baselineTitleTopOffset = collapsedTitle.top - collapsedCard.top
@@ -1332,7 +1331,7 @@ class FlowOptionsReflowTest {
                     .fetchSemanticsNode().unclippedBoundsInRoot()
                 val titleBounds = onNodeWithText("Proxy", useUnmergedTree = true)
                     .fetchSemanticsNode().unclippedBoundsInRoot()
-                val chevronBounds = onNodeWithContentDescription("Collapse Proxy", useUnmergedTree = true)
+                val chevronBounds = onOptionChevron("Proxy")
                     .fetchSemanticsNode().boundsInRoot
 
                 recordCheck(

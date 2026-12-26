@@ -1,0 +1,9 @@
+<resources>
+    <string name="flow_options_expanded">Développé</string>
+    <string name="flow_options_collapsed">Réduit</string>
+    <string name="flow_options_expand">Développer</string>
+    <string name="flow_options_collapse">Réduire</string>
+    <string name="flow_options_close">Fermer %1$s</string>
+    <string name="flow_options_on">Activé</string>
+    <string name="flow_options_off">Désactivé</string>
+</resources>
